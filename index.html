@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Helper 관리자</title>
+<!--
+  Helper 관리자 웹페이지 (GitHub Pages 에 올려서 사용)
+  - 허용 IP · 사용자 / 프로그램별 허용 / 사용기한 · 연결 실패 시 허용 일수 / 접속 기록 / 팀 연락처·부서 PQ 담당자 / 평가기준모음
+  - Supabase 관리자 계정(이메일 · 비밀번호)으로 로그인한 사람만 보고 고칠 수 있습니다.
+    (권한은 Supabase 쪽 RLS 로 막혀 있어서, 이 페이지 주소를 아는 것만으로는 아무것도 할 수 없음)
+  - 아래 두 값은 공개용(anon) 키입니다. service_role 키는 절대 넣지 마세요.
+    비워 두면 로그인 화면에서 입력할 수 있고, 그 브라우저에만 기억됩니다.
+-->
+<script>
+  const SUPABASE_URL = "https://shlfgxcpykpltjqdfvcs.supabase.co";
+  const SUPABASE_ANON_KEY = "sb_publishable_KCdkfejvjMFxg7pJyg4BXw__t48tYBz";
+</script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root {
+    --bg: #F1F5F9; --surface: #FFFFFF; --border: #E2E8F0; --border-strong: #CBD5E1;
+    --text: #0F172A; --sub: #475569; --muted: #94A3B8; --primary: #2563EB; --primary-dark: #1D4ED8;
+    --danger: #DC2626; --success: #059669; --warning: #D97706; --header: #0F172A;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", sans-serif; font-size: 14px;
+         background: var(--bg); color: var(--text); }
+  header { background: var(--header); color: #fff; height: 52px; display: flex; align-items: center; padding: 0 20px; gap: 12px; }
+  header .logo { width: 28px; height: 28px; border-radius: 50%; background: #3B82F6; display: grid; place-items: center; font-weight: 700; }
+  header h1 { font-size: 16px; margin: 0; }
+  header .sub { color: #94A3B8; font-size: 12px; }
+  header .right { margin-left: auto; display: flex; gap: 10px; align-items: center; color: #CBD5E1; font-size: 12px; }
+  main { max-width: 1180px; margin: 0 auto; padding: 20px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 18px 20px; margin-bottom: 16px; }
+  .card h2 { font-size: 15px; margin: 0 0 4px; }
+  .card .desc { color: var(--sub); font-size: 12px; margin: 0 0 14px; line-height: 1.6; }
+  button { font: inherit; cursor: pointer; border-radius: 6px; border: 1px solid var(--border-strong); background: #fff; padding: 6px 12px; color: var(--text); }
+  button:hover { border-color: var(--primary); color: var(--primary); }
+  button.primary { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
+  button.primary:hover { background: var(--primary-dark); color: #fff; }
+  button.danger { color: var(--danger); }
+  button.danger:hover { border-color: var(--danger); }
+  button.ghost { background: transparent; border-color: #334155; color: #E2E8F0; }
+  button:disabled { opacity: .5; cursor: default; }
+  input[type=text], input[type=email], input[type=password], input[type=number], input[type=date], input[type=time] {
+    font: inherit; padding: 7px 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: #fff; min-width: 0; }
+  input:focus { outline: 2px solid #BFDBFE; border-color: var(--primary); }
+  .tabs { display: flex; gap: 4px; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
+  .tabs button { border: none; border-bottom: 3px solid transparent; border-radius: 0; background: transparent; padding: 10px 16px; color: var(--sub); font-weight: 600; }
+  .tabs button.on { color: var(--primary); border-bottom-color: var(--primary); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
+  th { background: #F8FAFC; color: var(--sub); font-size: 12px; font-weight: 700; white-space: nowrap; }
+  tr:hover td { background: #FAFCFF; }
+  .row-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .row-form input { flex: 1 1 140px; }
+  .muted { color: var(--muted); font-size: 12px; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 11px; font-weight: 700; }
+  .pill.on { background: #ECFDF5; color: #047857; } .pill.off { background: #F1F5F9; color: var(--muted); }
+  .switch { position: relative; display: inline-block; width: 38px; height: 22px; vertical-align: middle; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .switch span { position: absolute; inset: 0; background: #CBD5E1; border-radius: 22px; transition: .15s; cursor: pointer; }
+  .switch span::before { content: ""; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .15s; }
+  .switch input:checked + span { background: var(--primary); }
+  .switch input:checked + span::before { transform: translateX(16px); }
+  .matrix { overflow-x: auto; }
+  .matrix th.prog { text-align: center; min-width: 96px; font-size: 11px; line-height: 1.4; }
+  .matrix td.cell { text-align: center; }
+  .matrix td.cell input { width: 17px; height: 17px; cursor: pointer; }
+  .matrix td.cell.all { color: var(--muted); font-size: 11px; }
+  .matrix th.prog label { display: flex; flex-direction: column; align-items: center; gap: 4px; font-weight: 600; color: var(--sub); cursor: pointer; }
+  .login { max-width: 420px; margin: 60px auto; }
+  .login label { display: block; font-size: 12px; color: var(--sub); margin: 12px 0 4px; }
+  .login input { width: 100%; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } }
+  .field { margin-bottom: 14px; }
+  .field label { display: block; font-weight: 600; margin-bottom: 6px; }
+  .field .hint { color: var(--muted); font-size: 12px; margin-top: 4px; line-height: 1.5; }
+  #toast { position: fixed; right: 20px; bottom: 20px; background: #0F172A; color: #fff; padding: 10px 16px; border-radius: 8px;
+           font-size: 13px; opacity: 0; transform: translateY(10px); transition: .2s; pointer-events: none; max-width: 420px; }
+  #toast.show { opacity: 1; transform: none; } #toast.err { background: var(--danger); }
+  .hidden { display: none !important; }
+  .edit-input { width: 100%; }
+  .count { color: var(--muted); font-weight: 400; font-size: 12px; margin-left: 6px; }
+  /* 평가기준 */
+  .ev-wrap { display: grid; grid-template-columns: 340px 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 900px) { .ev-wrap { grid-template-columns: 1fr; } }
+  .ev-list { max-height: 70vh; overflow-y: auto; margin: 8px -6px 0; }
+  .ev-item { display: flex; align-items: center; gap: 6px; padding: 7px 8px; border-radius: 6px; cursor: pointer; }
+  .ev-item:hover { background: #F1F5F9; } .ev-item.on { background: #F3E8FF; color: #7E22CE; font-weight: 700; }
+  .ev-item > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ev-item .b { margin-left: auto; color: var(--muted); font-size: 11px; font-weight: 400; white-space: nowrap; }
+  .ev-item .badge { font-size: 10px; background: #FEF3C7; color: #92400E; border-radius: 99px; padding: 0 6px; }
+  select, textarea { font: inherit; padding: 7px 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: #fff; }
+  textarea { width: 100%; resize: vertical; line-height: 1.5; }
+  .ev-form { display: grid; grid-template-columns: 90px 1fr; gap: 8px 10px; align-items: center; }
+  .ev-form label { color: var(--sub); font-size: 12px; font-weight: 600; }
+  .ev-form input { width: 100%; }
+  .rev { border: 1px solid var(--border); border-left: 4px solid #CBD5E1; border-radius: 8px; padding: 12px 14px; margin-bottom: 12px; }
+  .rev.first { border-left-color: #9333EA; }
+  .rev .bar { display: flex; gap: 6px; justify-content: flex-end; margin-top: 8px; flex-wrap: wrap; }
+  .files { margin-top: 10px; border-top: 1px dashed var(--border); padding-top: 8px; }
+  .file { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 13px; }
+  .file .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file .st { font-size: 11px; font-weight: 700; border-radius: 99px; padding: 1px 8px; white-space: nowrap; }
+  .file .st.ok { background: #ECFDF5; color: #047857; } .file .st.no { background: #F1F5F9; color: var(--muted); }
+  .file button { padding: 2px 8px; font-size: 12px; }
+  .drop { border: 2px dashed var(--border-strong); border-radius: 8px; padding: 10px; text-align: center; color: var(--muted); font-size: 12px; margin-top: 6px; cursor: pointer; }
+  .drop.over { border-color: #9333EA; background: #FAF5FF; color: #7E22CE; }
+  .small { padding: 3px 8px; font-size: 12px; }
+  /* 팀 연락처 */
+  table.ct input { width: 100%; padding: 5px 8px; }
+  table.ct td { padding: 4px 6px; } table.ct td.ord { white-space: nowrap; width: 1%; }
+  table.ct tr.dirty td { background: #FFFBEB; }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">H</div>
+  <h1>Helper 관리자</h1><span class="sub">허용 IP · 사용기한 · 인증키 · 프로그램 권한 · 팀 연락처 · 평가기준모음</span>
+  <div class="right"><span id="who"></span><button class="ghost hidden" id="logoutBtn">로그아웃</button></div>
+</header>
+
+<main>
+  <!-- 로그인 -->
+  <section id="loginView" class="card login hidden">
+    <h2>관리자 로그인</h2>
+    <p class="desc">Supabase 에 등록한 관리자 계정으로 로그인합니다.</p>
+    <div id="serverFields" class="hidden">
+      <label>Supabase Project URL</label><input type="text" id="cfgUrl" placeholder="https://xxxx.supabase.co">
+      <label>anon public 키</label><input type="password" id="cfgKey" placeholder="eyJ...">
+      <p class="muted">이 브라우저에만 저장됩니다. service_role 키는 넣지 마세요.</p>
+    </div>
+    <label>이메일</label><input type="email" id="email" autocomplete="username">
+    <label>비밀번호</label><input type="password" id="password" autocomplete="current-password">
+    <p id="loginMsg" class="muted" style="color:var(--danger)"></p>
+    <button class="primary" id="loginBtn" style="width:100%;margin-top:8px;padding:9px">로그인</button>
+    <p style="margin-top:12px"><a href="#" id="editServer" class="muted">서버 주소 바꾸기</a></p>
+  </section>
+
+  <!-- 관리 화면 -->
+  <section id="appView" class="hidden">
+    <div class="tabs">
+      <button data-tab="users" class="on">허용 IP · 사용자</button>
+      <button data-tab="perms">프로그램별 허용</button>
+      <button data-tab="config">사용기한 · 설정</button>
+      <button data-tab="log">접속 기록</button>
+      <button data-tab="contacts">팀 연락처</button>
+      <button data-tab="eval">평가기준모음</button>
+    </div>
+
+    <!-- 허용 IP · 사용자 -->
+    <div data-pane="users">
+      <div class="card">
+        <h2>사용자 추가</h2>
+        <p class="desc">Helper 를 쓸 PC 의 IP 와 사용자 이름을 등록합니다. 사용 안 함으로 바꾸면 그 PC 는 다음 확인 때(08 · 11 · 14 · 17시 · 자정, 또는 Helper 를 다시 켤 때)부터 실행되지 않습니다.</p>
+        <div class="row-form">
+          <input type="text" id="newIp" placeholder="IP (예: 187.190.1.120)">
+          <input type="text" id="newName" placeholder="사용자 이름">
+          <input type="text" id="newMemo" placeholder="메모 (선택)">
+          <button class="primary" id="addUserBtn">추가</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>허용 목록<span class="count" id="userCount"></span></h2>
+        <table>
+          <thead><tr><th>사용</th><th>IP</th><th>사용자</th><th>메모</th><th>마지막 접속</th><th style="width:140px"></th></tr></thead>
+          <tbody id="userRows"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 프로그램별 허용 -->
+    <div data-pane="perms" class="hidden">
+      <div class="card">
+        <h2>프로그램별 허용</h2>
+        <p class="desc">프로그램 이름 아래 스위치를 켜면 그 프로그램은 <b>체크한 사람만</b> 쓸 수 있습니다. 꺼 두면 허용 목록의 모든 사람이 씁니다.<br>
+          권한이 없는 프로그램은 Helper 메뉴와 홈 화면에서 보이지 않습니다. 바꾼 내용은 각 PC 에서 다음 확인 때(08 · 11 · 14 · 17시 · 자정) 반영됩니다.</p>
+        <div class="matrix"><table id="matrix"></table></div>
+      </div>
+    </div>
+
+    <!-- 사용기한 · 설정 -->
+    <div data-pane="config" class="hidden">
+      <div class="grid2">
+        <div class="card">
+          <h2>사용기한</h2>
+          <p class="desc">이 시각이 지나면 모든 PC 에서 Helper 가 실행되지 않습니다. 비교는 서버 시각 기준이라 PC 시계를 바꿔도 피할 수 없습니다.</p>
+          <div class="field"><label>날짜 · 시각</label>
+            <div class="row-form"><input type="date" id="expDate"><input type="time" id="expTime" step="1"></div>
+          </div>
+          <button class="primary" id="saveExpBtn">저장</button>
+        </div>
+        <div class="card">
+          <h2>연결 실패 시 허용 일수</h2>
+          <p class="desc">이 서버에 연결이 안 될 때, 각 PC 가 마지막으로 받아 둔 허용 정보로 며칠까지 실행할지 정합니다.</p>
+          <div class="field"><label>일수</label>
+            <input type="number" id="graceDays" min="0" max="30" step="1" style="width:120px"> 일
+            <div class="hint">0 = 연결이 안 되면 바로 실행 차단. 바꾼 값은 각 PC 가 다음에 접속에 성공할 때 저장됩니다.</div>
+          </div>
+          <button class="primary" id="saveGraceBtn">저장</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>API 인증키</h2>
+        <p class="desc">여기에 넣은 인증키를 허용된 PC 의 Helper 가 받아서 씁니다(해당 프로그램 권한이 있는 PC 만). Helper 에는 입력 칸이 없습니다.
+          PC 에는 저장되지 않고, 각 PC 가 Helper 시작 때와 08 · 11 · 14 · 17시, 자정에 받아 갑니다.</p>
+        <div id="keyRows"></div>
+        <button class="primary" id="saveKeysBtn" style="margin-top:8px">인증키 저장</button>
+      </div>
+    </div>
+
+    <!-- 접속 기록 -->
+    <div data-pane="log" class="hidden">
+      <div class="card">
+        <h2>접속 기록<span class="count" id="logCount"></span></h2>
+        <p class="desc">Helper 가 허용 확인을 할 때마다 PC 별 마지막 시각과 버전이 남습니다. 허용된 사용자만 기록됩니다.</p>
+        <table><thead><tr><th>사용자</th><th>IP</th><th>마지막 접속</th><th>Helper 버전</th></tr></thead><tbody id="logRows"></tbody></table>
+      </div>
+    </div>
+
+    <!-- 팀 연락처 · 부서 PQ 담당자 (Helper 홈 화면) -->
+    <div data-pane="contacts" class="hidden">
+      <div class="card">
+        <h2>공동 이메일 · 팩스</h2>
+        <p class="desc">Helper 홈 화면 팀 연락처 위에 표시됩니다.</p>
+        <div class="row-form"><label style="width:80px">공동 이메일</label><input type="text" id="tiEmail" style="flex:1">
+          <label style="width:70px;margin-left:12px">공동 팩스</label><input type="text" id="tiFax" style="flex:1">
+          <button class="primary" id="tiSave">저장</button></div>
+      </div>
+      <div class="card"><h2>팀 연락처<span class="count" id="tmCount"></span></h2>
+        <p class="desc">Helper 에서는 보기만 됩니다. 칸을 고친 줄은 노랗게 표시되며 [저장]을 눌러야 반영됩니다. 위에서부터 Helper 표시 순서입니다.</p>
+        <div id="tmTable"></div>
+        <div class="row-form" style="margin-top:8px"><button id="tmAdd">+ 사람 추가</button></div>
+      </div>
+      <div class="card"><h2>부서 PQ 담당자<span class="count" id="dcCount"></span></h2>
+        <div id="dcTable"></div>
+        <div class="row-form" style="margin-top:8px"><button id="dcAdd">+ 담당자 추가</button></div>
+      </div>
+    </div>
+
+    <!-- 평가기준모음 -->
+    <div data-pane="eval" class="hidden">
+      <div class="card">
+        <h2>자료 갱신 안내</h2>
+        <p class="desc">Helper 평가기준모음 화면 맨 위 노란 줄에 표시됩니다. 비우면 표시하지 않습니다.</p>
+        <div class="row-form"><input type="text" id="evNotice" placeholder="예: 확인필요 - 경상남도 2025.08.11 / 서울특별시 2025.12.04"><button class="primary" id="evNoticeSave">저장</button></div>
+      </div>
+      <div class="ev-wrap">
+        <div class="card">
+          <select id="evCat" style="width:100%"></select>
+          <div class="row-form" style="margin-top:6px;justify-content:flex-end"><button class="small" id="evCatEdit">분류 이름 바꾸기</button><button class="small" id="evCatAdd">+ 분류 추가</button></div>
+          <div class="row-form" style="margin-top:8px"><input type="text" id="evAgNew" placeholder="발주처 추가 (예: 한국농어촌공사)"><button class="primary small" id="evAgAdd">추가</button></div>
+          <div class="ev-list" id="evAgList"></div>
+          <p class="muted" style="margin:8px 0 0">파일 미등록 수는 노란 표시. ▲▼ 로 순서를 바꿉니다.</p>
+        </div>
+        <div id="evDetail"><div class="card"><p class="muted">왼쪽에서 발주처를 고르세요.</p></div></div>
+      </div>
+    </div>
+  </section>
+</main>
+<div id="toast"></div>
+
+<script>
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const LS_URL = "helperAdmin.url", LS_KEY = "helperAdmin.key";
+  let sb = null, users = [], programs = [], perms = new Set(), logs = {};
+
+  // ── 공통 ──
+  function toast(msg, err) {
+    const t = $("#toast"); t.textContent = msg; t.className = "show" + (err ? " err" : "");
+    clearTimeout(t._h); t._h = setTimeout(() => t.className = "", err ? 5000 : 2200);
+  }
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const fmtTime = (v) => { if (!v) return "-"; const d = new Date(v); return isNaN(d) ? v :
+      d.toLocaleString("ko-KR", {year:"2-digit", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit"}); };
+  const validIp = (ip) => /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/.test(ip);
+  async function run(promise, okMsg) {
+    const { data, error } = await promise;
+    if (error) { toast("실패: " + (error.message || error), true); throw error; }
+    if (okMsg) toast(okMsg);
+    return data;
+  }
+
+  // ── 접속 ──
+  function serverConfig() {
+    return { url: SUPABASE_URL || localStorage.getItem(LS_URL) || "", key: SUPABASE_ANON_KEY || localStorage.getItem(LS_KEY) || "" };
+  }
+  function connect() {
+    const { url, key } = serverConfig();
+    if (!url || !key) return false;
+    sb = supabase.createClient(url, key, { auth: { persistSession: true, storageKey: "helperAdmin.auth" } });
+    return true;
+  }
+  function showLogin(msg) {
+    $("#appView").classList.add("hidden"); $("#loginView").classList.remove("hidden");
+    $("#logoutBtn").classList.add("hidden"); $("#who").textContent = "";
+    const { url, key } = serverConfig();
+    $("#serverFields").classList.toggle("hidden", !!(url && key));
+    $("#editServer").parentElement.classList.toggle("hidden", !!(SUPABASE_URL && SUPABASE_ANON_KEY));
+    $("#loginMsg").textContent = msg || "";
+  }
+  async function showApp(session) {
+    // 관리자 등록 여부 확인 (RLS 때문에 관리자가 아니면 0건)
+    const { data } = await sb.from("admin_users").select("email").limit(1);
+    if (!data || !data.length) {
+      await sb.auth.signOut();
+      return showLogin("관리자로 등록되지 않은 계정입니다. SQL 의 admin_users 에 이메일을 추가하세요.");
+    }
+    $("#loginView").classList.add("hidden"); $("#appView").classList.remove("hidden");
+    $("#logoutBtn").classList.remove("hidden"); $("#who").textContent = session.user.email;
+    await loadAll();
+  }
+  $("#loginBtn").onclick = async () => {
+    if (!$("#serverFields").classList.contains("hidden")) {
+      const u = $("#cfgUrl").value.trim().replace(/\/+$/, ""), k = $("#cfgKey").value.trim();
+      if (!u || !k) return showLogin("서버 주소와 anon 키를 입력하세요.");
+      localStorage.setItem(LS_URL, u); localStorage.setItem(LS_KEY, k);
+    }
+    if (!connect()) return showLogin("서버 주소와 anon 키를 입력하세요.");
+    $("#loginBtn").disabled = true;
+    const { data, error } = await sb.auth.signInWithPassword({ email: $("#email").value.trim(), password: $("#password").value });
+    $("#loginBtn").disabled = false;
+    if (error) return showLogin("로그인 실패: " + error.message);
+    showApp(data.session);
+  };
+  $("#password").addEventListener("keydown", e => { if (e.key === "Enter") $("#loginBtn").click(); });
+  $("#editServer").onclick = (e) => { e.preventDefault(); localStorage.removeItem(LS_URL); localStorage.removeItem(LS_KEY);
+    const { url } = serverConfig(); $("#cfgUrl").value = url; showLogin(); };
+  $("#logoutBtn").onclick = async () => { await sb.auth.signOut(); showLogin(); };
+
+  // ── 탭 ──
+  document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+    document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
+    document.querySelectorAll("[data-pane]").forEach(p => p.classList.toggle("hidden", p.dataset.pane !== b.dataset.tab));
+  });
+
+  // ── 데이터 ──
+  async function loadAll() {
+    const [u, p, pp, cfg, lg] = await Promise.all([
+      run(sb.from("access_users").select("*").order("user_name")),
+      run(sb.from("programs").select("*").order("sort_order")),
+      run(sb.from("program_permissions").select("*")),
+      run(sb.from("access_config").select("*")),
+      run(sb.from("access_log").select("*").order("last_seen", { ascending: false })),
+    ]);
+    users = u; programs = p; perms = new Set(pp.map(r => r.program_key + "|" + r.ip));
+    logs = Object.fromEntries(lg.map(r => [r.ip, r]));
+    const conf = Object.fromEntries(cfg.map(r => [r.key, r.value]));
+    const exp = (conf.expiration_date || "2026-12-31 23:59:59").replace("T", " ");
+    $("#expDate").value = exp.slice(0, 10); $("#expTime").value = (exp.slice(11, 19) || "23:59:59");
+    $("#graceDays").value = conf.offline_grace_days ?? "0";
+    renderUsers(); renderMatrix(); renderLog(lg);
+  }
+
+  // 허용 목록
+  function renderUsers() {
+    $("#userCount").textContent = `${users.filter(u => u.active).length}명 사용 / 전체 ${users.length}`;
+    $("#userRows").innerHTML = users.map(u => `
+      <tr data-id="${u.id}">
+        <td><label class="switch"><input type="checkbox" class="act" ${u.active ? "checked" : ""}><span></span></label></td>
+        <td class="v-ip">${esc(u.ip)}</td><td class="v-name"><b>${esc(u.user_name)}</b></td>
+        <td class="v-memo muted">${esc(u.memo)}</td>
+        <td class="muted">${fmtTime(logs[u.ip]?.last_seen)}</td>
+        <td style="text-align:right"><button class="edit">수정</button> <button class="danger del">삭제</button></td>
+      </tr>`).join("") || `<tr><td colspan="6" class="muted">등록된 사용자가 없습니다.</td></tr>`;
+  }
+  $("#userRows").addEventListener("click", async (e) => {
+    const tr = e.target.closest("tr"); if (!tr) return;
+    const u = users.find(x => x.id === tr.dataset.id); if (!u) return;
+    if (e.target.classList.contains("act")) {
+      await run(sb.from("access_users").update({ active: e.target.checked, updated_at: new Date().toISOString() }).eq("id", u.id),
+                `${u.user_name}: ${e.target.checked ? "사용" : "사용 안 함"}`);
+      u.active = e.target.checked; renderUsers(); renderMatrix();
+    } else if (e.target.classList.contains("del")) {
+      if (!confirm(`'${u.user_name}' (${u.ip}) 을(를) 삭제할까요?`)) return;
+      await run(sb.from("program_permissions").delete().eq("ip", u.ip));
+      await run(sb.from("access_users").delete().eq("id", u.id), "삭제했습니다.");
+      await loadAll();
+    } else if (e.target.classList.contains("edit")) {
+      tr.querySelector(".v-ip").innerHTML = `<input class="edit-input e-ip" type="text" value="${esc(u.ip)}">`;
+      tr.querySelector(".v-name").innerHTML = `<input class="edit-input e-name" type="text" value="${esc(u.user_name)}">`;
+      tr.querySelector(".v-memo").innerHTML = `<input class="edit-input e-memo" type="text" value="${esc(u.memo)}">`;
+      e.target.textContent = "저장"; e.target.classList.replace("edit", "save");
+    } else if (e.target.classList.contains("save")) {
+      const ip = tr.querySelector(".e-ip").value.trim(), name = tr.querySelector(".e-name").value.trim(),
+            memo = tr.querySelector(".e-memo").value.trim();
+      if (!validIp(ip)) return toast("IP 형식이 올바르지 않습니다.", true);
+      if (!name) return toast("사용자 이름을 입력하세요.", true);
+      await run(sb.from("access_users").update({ ip, user_name: name, memo, updated_at: new Date().toISOString() }).eq("id", u.id));
+      if (ip !== u.ip) await run(sb.from("program_permissions").update({ ip }).eq("ip", u.ip));   // 프로그램 권한도 새 IP 로
+      toast("저장했습니다."); await loadAll();
+    }
+  });
+  $("#addUserBtn").onclick = async () => {
+    const ip = $("#newIp").value.trim(), name = $("#newName").value.trim(), memo = $("#newMemo").value.trim();
+    if (!validIp(ip)) return toast("IP 형식이 올바르지 않습니다. (예: 187.190.1.120)", true);
+    if (!name) return toast("사용자 이름을 입력하세요.", true);
+    if (users.some(u => u.ip === ip)) return toast("이미 등록된 IP 입니다.", true);
+    await run(sb.from("access_users").insert({ ip, user_name: name, memo }), `${name} 추가`);
+    $("#newIp").value = $("#newName").value = $("#newMemo").value = ""; await loadAll();
+  };
+
+  // 프로그램별 허용
+  function renderMatrix() {
+    const act = users.filter(u => u.active);
+    const head = `<tr><th>사용자</th>${programs.map(p => `
+      <th class="prog"><label>${esc(p.name)}
+        <span class="switch" title="켜면 체크한 사람만 사용"><input type="checkbox" class="restrict" data-key="${p.key}" ${p.restricted ? "checked" : ""}><span></span></span>
+        <span class="muted">${p.restricted ? "지정한 사람만" : "모두 허용"}</span></label></th>`).join("")}</tr>`;
+    const rows = act.map(u => `<tr><td><b>${esc(u.user_name)}</b><div class="muted">${esc(u.ip)}</div></td>${programs.map(p =>
+      p.restricted
+        ? `<td class="cell"><input type="checkbox" class="perm" data-key="${p.key}" data-ip="${esc(u.ip)}" ${perms.has(p.key + "|" + u.ip) ? "checked" : ""}></td>`
+        : `<td class="cell all">✓</td>`).join("")}</tr>`).join("");
+    $("#matrix").innerHTML = `<thead>${head}</thead><tbody>${rows || `<tr><td class="muted">사용 중인 사용자가 없습니다.</td></tr>`}</tbody>`;
+  }
+  $("#matrix").addEventListener("change", async (e) => {
+    const el = e.target;
+    if (el.classList.contains("restrict")) {
+      const p = programs.find(x => x.key === el.dataset.key);
+      if (el.checked && !confirm(`'${p.name}' 을(를) 체크한 사람만 쓰도록 바꿀까요?\n(지금 체크된 사람이 없으면 아무도 못 씁니다)`)) { el.checked = false; return; }
+      await run(sb.from("programs").update({ restricted: el.checked }).eq("key", p.key),
+                `${p.name}: ${el.checked ? "지정한 사람만" : "모두 허용"}`);
+      p.restricted = el.checked; renderMatrix();
+    } else if (el.classList.contains("perm")) {
+      const k = el.dataset.key, ip = el.dataset.ip;
+      if (el.checked) await run(sb.from("program_permissions").insert({ program_key: k, ip }));
+      else await run(sb.from("program_permissions").delete().eq("program_key", k).eq("ip", ip));
+      el.checked ? perms.add(k + "|" + ip) : perms.delete(k + "|" + ip);
+      toast("저장했습니다.");
+    }
+  });
+
+  // 설정
+  async function saveConfig(key, value, msg) {
+    await run(sb.from("access_config").upsert({ key, value, updated_at: new Date().toISOString() }), msg);
+  }
+  $("#saveExpBtn").onclick = () => {
+    const d = $("#expDate").value, t = $("#expTime").value || "23:59:59";
+    if (!d) return toast("날짜를 입력하세요.", true);
+    saveConfig("expiration_date", `${d} ${t.length === 5 ? t + ":00" : t}`, "사용기한을 저장했습니다.");
+  };
+  $("#saveGraceBtn").onclick = () => {
+    const n = parseInt($("#graceDays").value, 10);
+    if (isNaN(n) || n < 0 || n > 30) return toast("0 ~ 30 사이 숫자를 입력하세요.", true);
+    saveConfig("offline_grace_days", String(n), `연결 실패 시 허용 일수: ${n}일`);
+  };
+
+  // 접속 기록
+  function renderLog(rows) {
+    $("#logCount").textContent = `${rows.length}대`;
+    $("#logRows").innerHTML = rows.map(r => `<tr><td><b>${esc(r.user_name)}</b></td><td>${esc(r.ip)}</td>
+      <td>${fmtTime(r.last_seen)}</td><td class="muted">${esc(r.app_version)}</td></tr>`).join("")
+      || `<tr><td colspan="4" class="muted">아직 기록이 없습니다.</td></tr>`;
+  }
+
+
+  // ── API 인증키 (app_secrets) ───────────────────────────────────────────────
+  let secrets = [];
+  async function loadSecrets() {
+    secrets = await run(sb.from("app_secrets").select("key,label,program_key,value,updated_at").order("key"));
+    $("#keyRows").innerHTML = secrets.map(k => `
+      <div class="field"><label>${esc(k.label || k.key)}</label>
+        <div class="row-form"><input type="password" data-key="${esc(k.key)}" value="${esc(k.value)}" style="flex:1" autocomplete="off">
+          <button class="small kshow">보기</button></div>
+        <div class="hint">${k.value ? "입력됨" + (k.updated_at ? " · 마지막 변경 " + new Date(k.updated_at).toLocaleString("ko-KR") : "") : "아직 비어 있음"}</div></div>`).join("")
+      || `<p class="muted">supabase_access.sql 을 다시 실행하면 인증키 칸이 생깁니다.</p>`;
+    $("#keyRows").querySelectorAll(".kshow").forEach(b => b.onclick = () => {
+      const inp = b.previousElementSibling; inp.type = inp.type === "password" ? "text" : "password"; b.textContent = inp.type === "password" ? "보기" : "숨김"; });
+  }
+  document.querySelector('.tabs button[data-tab="config"]').addEventListener("click", () => loadSecrets());
+  $("#saveKeysBtn").onclick = async () => {
+    const rows = [...$("#keyRows").querySelectorAll("input[data-key]")].map(i => ({ key: i.dataset.key, value: i.value.trim(), updated_at: new Date().toISOString() }));
+    const changed = rows.filter(r => r.value !== (secrets.find(k => k.key === r.key) || {}).value);
+    for (const r of changed) await run(sb.from("app_secrets").update({ value: r.value, updated_at: r.updated_at }).eq("key", r.key));
+    toast(changed.length ? `인증키 ${changed.length}개를 저장했습니다.` : "바뀐 인증키가 없습니다."); loadSecrets();
+  };
+
+  // ── 팀 연락처 · 부서 PQ 담당자 ────────────────────────────────────────────
+  const CT = {
+    team_members:  { box: "#tmTable", count: "#tmCount", add: "#tmAdd",
+                     cols: [["name", "이름"], ["position", "직위"], ["ext", "내선번호"], ["phone", "개인 연락처"]], rows: [] },
+    dept_contacts: { box: "#dcTable", count: "#dcCount", add: "#dcAdd",
+                     cols: [["dept", "부서"], ["name", "성명"], ["position", "직위"], ["ext", "내선"], ["phone", "개인 연락처"]], rows: [] },
+  };
+  let ctLoaded = false;
+  async function loadContacts() {
+    const [tm, dc, ti] = await Promise.all([
+      run(sb.from("team_members").select("*").order("sort_order")),
+      run(sb.from("dept_contacts").select("*").order("sort_order")),
+      run(sb.from("team_info").select("*")),
+    ]);
+    CT.team_members.rows = tm; CT.dept_contacts.rows = dc; ctLoaded = true;
+    $("#tiEmail").value = (ti.find(x => x.key === "email") || {}).value || "";
+    $("#tiFax").value = (ti.find(x => x.key === "fax") || {}).value || "";
+    renderCt("team_members"); renderCt("dept_contacts");
+  }
+  document.querySelector('.tabs button[data-tab="contacts"]').addEventListener("click", () => { if (!ctLoaded) loadContacts(); });
+  $("#tiSave").onclick = () => run(sb.from("team_info").upsert([
+    { key: "email", value: $("#tiEmail").value.trim(), updated_by: "관리자" },
+    { key: "fax", value: $("#tiFax").value.trim(), updated_by: "관리자" }]), "저장했습니다.");
+
+  function renderCt(t) {
+    const c = CT[t];
+    $(c.count).textContent = `${c.rows.length}명`;
+    $(c.box).innerHTML = `<table class="ct"><thead><tr><th>순서</th>${c.cols.map(([, h]) => `<th>${h}</th>`).join("")}<th></th></tr></thead><tbody>
+      ${c.rows.map((r, i) => `<tr data-id="${r.id}">
+        <td class="ord"><button class="small up" ${i ? "" : "disabled"}>▲</button><button class="small dn" ${i < c.rows.length - 1 ? "" : "disabled"}>▼</button></td>
+        ${c.cols.map(([k]) => `<td><input type="text" data-k="${k}" value="${esc(r[k] || "")}"></td>`).join("")}
+        <td class="ord"><button class="small primary save">저장</button> <button class="small danger del">삭제</button></td></tr>`).join("")
+      || `<tr><td colspan="${c.cols.length + 2}" class="muted">아직 없습니다.</td></tr>`}</tbody></table>`;
+    $(c.box).querySelectorAll("tr[data-id]").forEach(tr => {
+      const r = c.rows.find(x => String(x.id) === tr.dataset.id), i = c.rows.indexOf(r);
+      tr.querySelectorAll("input").forEach(inp => inp.oninput = () => tr.classList.add("dirty"));
+      tr.querySelector(".save").onclick = async () => {
+        const rec = {}; tr.querySelectorAll("input").forEach(inp => rec[inp.dataset.k] = inp.value.trim());
+        if (!rec.name) return toast("이름을 입력하세요.", true);
+        await run(sb.from(t).update({ ...rec, updated_by: "관리자", updated_at: new Date().toISOString() }).eq("id", r.id), `'${rec.name}' 저장`);
+        await loadContacts();
+      };
+      tr.querySelector(".del").onclick = async () => {
+        if (!confirm(`'${r.name}' 을(를) 삭제할까요?`)) return;
+        await run(sb.from(t).delete().eq("id", r.id), "삭제했습니다."); await loadContacts();
+      };
+      tr.querySelector(".up").onclick = async () => { await swapOrder(t, c.rows, i, i - 1); await loadContacts(); };
+      tr.querySelector(".dn").onclick = async () => { await swapOrder(t, c.rows, i, i + 1); await loadContacts(); };
+    });
+    $(c.add).onclick = async () => {
+      const name = prompt(`${t === "team_members" ? "이름" : "성명"}을 입력하세요`); if (!name || !name.trim()) return;
+      await run(sb.from(t).insert({ name: name.trim(), sort_order: c.rows.length, updated_by: "관리자" }), `'${name.trim()}' 추가 - 나머지 칸을 채우고 [저장]`);
+      await loadContacts();
+    };
+  }
+
+  // ── 평가기준모음 ──────────────────────────────────────────────────────────
+  //  파일은 Storage 버킷 eval-files 에 "<개정id>/<파일id>.<확장자>" 로 저장 (한글 경로는 Storage 에서 거부되므로)
+  const BUCKET = "eval-files", MAX_MB = 50;
+  let ev = { cats: [], ags: [], revs: [], files: [], cat: null, ag: null, loaded: false };
+  const evExt = (n) => { const m = /\.([A-Za-z0-9]{1,8})$/.exec(n || ""); return m ? m[1].toLowerCase() : "bin"; };
+  const fmtSize = (b, t) => b ? (b >= 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB") : (t || "");
+  async function sha256Hex(file) {
+    const buf = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+    return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+  }
+  async function loadEval(keep = true) {
+    const [c, a, r, f, m] = await Promise.all([
+      run(sb.from("eval_categories").select("*").order("sort_order")),
+      run(sb.from("eval_agencies").select("*").order("sort_order")),
+      run(sb.from("eval_revisions").select("*").order("sort_order")),
+      run(sb.from("eval_files").select("*").order("sort_order")),
+      run(sb.from("eval_meta").select("*")),
+    ]);
+    Object.assign(ev, { cats: c, ags: a, revs: r, files: f, loaded: true });
+    $("#evNotice").value = (m.find(x => x.key === "notice") || {}).value || "";
+    if (!keep || !ev.cats.some(x => x.id === ev.cat)) ev.cat = ev.cats[0]?.id || null;
+    if (!ev.ags.some(x => x.id === ev.ag)) ev.ag = null;
+    renderEvCats(); renderEvAgs(); renderEvDetail();
+  }
+  document.querySelector('.tabs button[data-tab="eval"]').addEventListener("click", () => { if (!ev.loaded) loadEval(); });
+
+  function renderEvCats() {
+    $("#evCat").innerHTML = ev.cats.map(c => `<option value="${c.id}" ${c.id === ev.cat ? "selected" : ""}>${esc(c.name)}</option>`).join("")
+      || `<option value="">(분류 없음 - + 분류)</option>`;
+  }
+  $("#evCat").onchange = () => { ev.cat = $("#evCat").value; ev.ag = null; renderEvAgs(); renderEvDetail(); };
+  $("#evCatAdd").onclick = async () => {
+    const name = prompt("새 분류 이름"); if (!name || !name.trim()) return;
+    const row = await run(sb.from("eval_categories").insert({ name: name.trim(), sort_order: ev.cats.length }).select().single(), "분류를 추가했습니다.");
+    ev.cat = row.id; await loadEval();
+  };
+  $("#evCatEdit").onclick = async () => {
+    const c = ev.cats.find(x => x.id === ev.cat); if (!c) return;
+    const name = prompt("분류 이름", c.name); if (!name || !name.trim() || name === c.name) return;
+    await run(sb.from("eval_categories").update({ name: name.trim() }).eq("id", c.id), "저장했습니다."); await loadEval();
+  };
+
+  const agsOf = (cid) => ev.ags.filter(a => a.category_id === cid).sort((x, y) => x.sort_order - y.sort_order);
+  const revsOf = (aid) => ev.revs.filter(r => r.agency_id === aid).sort((x, y) => x.sort_order - y.sort_order);
+  const filesOf = (rid) => ev.files.filter(f => f.revision_id === rid).sort((x, y) => x.sort_order - y.sort_order);
+  function renderEvAgs() {
+    const list = agsOf(ev.cat);
+    $("#evAgList").innerHTML = list.map((a, i) => {
+      const miss = revsOf(a.id).reduce((n, r) => n + filesOf(r.id).filter(f => !f.storage_path).length, 0);
+      return `<div class="ev-item ${a.id === ev.ag ? "on" : ""}" data-id="${a.id}">
+        <span>${esc(a.name)}</span>${miss ? `<span class="badge" title="파일 미등록">${miss}</span>` : ""}
+        <span class="b">${esc(a.basis)}</span>
+        <button class="small up" ${i ? "" : "disabled"}>▲</button><button class="small dn" ${i < list.length - 1 ? "" : "disabled"}>▼</button></div>`;
+    }).join("") || `<p class="muted" style="padding:0 8px">발주처가 없습니다.</p>`;
+  }
+  async function swapOrder(table, list, i, j) {
+    const a = list[i], b = list[j];
+    await run(sb.from(table).update({ sort_order: j }).eq("id", a.id));
+    await run(sb.from(table).update({ sort_order: i }).eq("id", b.id));
+    list.forEach((x, k) => { if (k !== i && k !== j && x.sort_order !== k) sb.from(table).update({ sort_order: k }).eq("id", x.id).then(() => {}); });
+  }
+  $("#evAgList").addEventListener("click", async (e) => {
+    const it = e.target.closest(".ev-item"); if (!it) return;
+    const list = agsOf(ev.cat), i = list.findIndex(a => a.id === it.dataset.id);
+    if (e.target.classList.contains("up")) { await swapOrder("eval_agencies", list, i, i - 1); return loadEval(); }
+    if (e.target.classList.contains("dn")) { await swapOrder("eval_agencies", list, i, i + 1); return loadEval(); }
+    ev.ag = it.dataset.id; renderEvAgs(); renderEvDetail();
+  });
+  $("#evAgAdd").onclick = async () => {
+    const name = $("#evAgNew").value.trim(); if (!name || !ev.cat) return toast("분류를 고르고 발주처 이름을 입력하세요.", true);
+    const row = await run(sb.from("eval_agencies").insert({ category_id: ev.cat, name, sort_order: agsOf(ev.cat).length }).select().single(), `${name} 추가`);
+    $("#evAgNew").value = ""; ev.ag = row.id; await loadEval();
+  };
+  $("#evNoticeSave").onclick = () => run(sb.from("eval_meta").upsert({ key: "notice", value: $("#evNotice").value.trim() }), "안내를 저장했습니다.");
+
+  // 표: 한 줄에 한 행, 칸은 탭(엑셀에서 복사) 또는 | 로 구분
+  const tableToText = (t) => (t || []).map(r => r.join("\t")).join("\n");
+  const textToTable = (s) => { const rows = s.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
+      .map(l => (l.includes("\t") ? l.split("\t") : l.split("|")).map(c => c.trim())); return rows.length ? rows : null; };
+
+  function renderEvDetail() {
+    const a = ev.ags.find(x => x.id === ev.ag);
+    if (!a) { $("#evDetail").innerHTML = `<div class="card"><p class="muted">왼쪽에서 발주처를 고르세요.</p></div>`; return; }
+    const revs = revsOf(a.id);
+    $("#evDetail").innerHTML = `
+      <div class="card">
+        <h2>${esc(a.name)}</h2>
+        <div class="ev-form" style="margin-top:10px">
+          <label>발주처</label><input type="text" id="agName" value="${esc(a.name)}">
+          <label>기준일</label><input type="text" id="agBasis" value="${esc(a.basis)}" placeholder="2025.08.13 / 별도 용역별 확정공고">
+          <label>메모</label><textarea id="agNote" rows="2" placeholder="투자실적 변경, 신인도 항목 등">${esc(a.note)}</textarea>
+          <label>표</label><textarea id="agTable" rows="3" placeholder="엑셀에서 표를 복사해 붙여 넣기 (첫 줄 = 머리글)">${esc(tableToText(a.table_data))}</textarea>
+        </div>
+        <div class="bar" style="display:flex;gap:6px;justify-content:space-between;margin-top:10px">
+          <button class="danger" id="agDel">발주처 삭제</button>
+          <span><button id="revAdd">+ 새 개정(맨 위)</button> <button class="primary" id="agSave">저장</button></span>
+        </div>
+      </div>
+      <div class="card"><h2>개정 이력<span class="count">${revs.length}건 · 위가 최신</span></h2>
+        <div id="revList" style="margin-top:10px">${revs.map((r, i) => revHtml(r, i, revs.length)).join("") || `<p class="muted">개정 이력이 없습니다. [+ 새 개정] 을 누르세요.</p>`}</div>
+      </div>`;
+    $("#agSave").onclick = async () => {
+      const name = $("#agName").value.trim(); if (!name) return toast("발주처 이름을 입력하세요.", true);
+      await run(sb.from("eval_agencies").update({ name, basis: $("#agBasis").value.trim(), note: $("#agNote").value.trim(),
+        table_data: textToTable($("#agTable").value), updated_at: new Date().toISOString() }).eq("id", a.id), "저장했습니다.");
+      await loadEval();
+    };
+    $("#agDel").onclick = async () => {
+      const paths = revs.flatMap(r => filesOf(r.id)).map(f => f.storage_path).filter(Boolean);
+      if (!confirm(`'${a.name}' 과(와) 개정 이력 ${revs.length}건, 등록 파일 ${paths.length}개를 모두 삭제할까요?`)) return;
+      if (paths.length) await run(sb.storage.from(BUCKET).remove(paths));
+      await run(sb.from("eval_agencies").delete().eq("id", a.id), "삭제했습니다."); ev.ag = null; await loadEval();
+    };
+    $("#revAdd").onclick = async () => {
+      const min = revs.length ? Math.min(...revs.map(r => r.sort_order)) : 1;
+      await run(sb.from("eval_revisions").insert({ agency_id: a.id, title: "새 개정 (제목 입력)", sort_order: min - 1 }), "개정을 추가했습니다. 제목을 입력하고 저장하세요.");
+      await loadEval();
+    };
+    bindRevs(a, revs);
+  }
+  function revHtml(r, i, n) {
+    const files = filesOf(r.id);
+    return `<div class="rev ${i === 0 ? "first" : ""}" data-id="${r.id}">
+      <div class="ev-form">
+        <label>제목</label><input type="text" class="rTitle" value="${esc(r.title)}" placeholder="고시 제2025-387호, 2025.07.09">
+        <label>원문 링크</label><input type="text" class="rUrl" value="${esc(r.link_url)}" placeholder="https://...">
+        <label>링크 이름</label><input type="text" class="rLt" value="${esc(r.link_title)}" placeholder="국토교통부 행정규칙">
+        <label>메모</label><textarea class="rMemo" rows="1">${esc(r.memo)}</textarea>
+      </div>
+      <div class="files">${files.map(f => `
+        <div class="file" data-fid="${f.id}">
+          <span class="st ${f.storage_path ? "ok" : "no"}">${f.storage_path ? "등록" : "미등록"}</span>
+          <span class="nm" title="${esc(f.file_name)}">${esc(f.file_name)}</span>
+          <span class="muted">${fmtSize(f.size_bytes, f.size_text)}</span>
+          ${f.storage_path ? `<button class="fDown">받기</button>` : ""}
+          <button class="fUp">${f.storage_path ? "교체" : "파일 올리기"}</button>
+          <button class="fUpOrd" ${files.indexOf(f) ? "" : "disabled"}>▲</button>
+          <button class="danger fDel">삭제</button>
+        </div>`).join("")}
+        <div class="drop">여기에 파일을 끌어 놓거나 눌러서 추가 (여러 개 가능, 파일당 ${MAX_MB}MB 까지)</div>
+      </div>
+      <div class="bar">
+        <button class="small rUp" ${i ? "" : "disabled"}>▲ 위로</button><button class="small rDn" ${i < n - 1 ? "" : "disabled"}>▼ 아래로</button>
+        <button class="small danger rDel">개정 삭제</button><button class="small primary rSave">저장</button>
+      </div></div>`;
+  }
+  function pickFiles(multiple) {
+    return new Promise(res => { const inp = document.createElement("input"); inp.type = "file"; inp.multiple = multiple;
+      inp.onchange = () => res([...inp.files]); inp.click(); });
+  }
+  async function uploadInto(rev, file, row) {
+    if (file.size > MAX_MB * 1048576) { toast(`${file.name}: ${MAX_MB}MB 를 넘어 올릴 수 없습니다.`, true); return; }
+    toast(`올리는 중: ${file.name}`);
+    if (!row) row = await run(sb.from("eval_files").insert({ revision_id: rev.id, file_name: file.name,
+      sort_order: filesOf(rev.id).length }).select().single());
+    const path = `${rev.id}/${row.id}.${evExt(file.name)}`;
+    const { error } = await sb.storage.from(BUCKET).upload(path, file, { upsert: true, contentType: file.type || "application/octet-stream" });
+    if (error) { toast("업로드 실패: " + error.message, true); return; }
+    if (row.storage_path && row.storage_path !== path) await sb.storage.from(BUCKET).remove([row.storage_path]);
+    await run(sb.from("eval_files").update({ file_name: file.name, storage_path: path, size_bytes: file.size,
+      sha256: await sha256Hex(file), uploaded_at: new Date().toISOString() }).eq("id", row.id), `등록했습니다: ${file.name}`);
+  }
+  function bindRevs(a, revs) {
+    document.querySelectorAll("#revList .rev").forEach(box => {
+      const r = revs.find(x => x.id === box.dataset.id), i = revs.indexOf(r);
+      const q = (c) => box.querySelector(c);
+      q(".rSave").onclick = async () => {
+        const title = q(".rTitle").value.trim(); if (!title) return toast("제목을 입력하세요.", true);
+        await run(sb.from("eval_revisions").update({ title, link_url: q(".rUrl").value.trim(), link_title: q(".rLt").value.trim(),
+          memo: q(".rMemo").value.trim(), updated_at: new Date().toISOString() }).eq("id", r.id), "저장했습니다.");
+        await loadEval();
+      };
+      q(".rDel").onclick = async () => {
+        const paths = filesOf(r.id).map(f => f.storage_path).filter(Boolean);
+        if (!confirm(`'${r.title}' 개정과 파일 ${filesOf(r.id).length}개를 삭제할까요?`)) return;
+        if (paths.length) await run(sb.storage.from(BUCKET).remove(paths));
+        await run(sb.from("eval_revisions").delete().eq("id", r.id), "삭제했습니다."); await loadEval();
+      };
+      q(".rUp").onclick = async () => { await swapOrder("eval_revisions", revs, i, i - 1); await loadEval(); };
+      q(".rDn").onclick = async () => { await swapOrder("eval_revisions", revs, i, i + 1); await loadEval(); };
+      const drop = q(".drop");
+      const addFiles = async (files) => { for (const f of files) await uploadInto(r, f, null); await loadEval(); };
+      drop.onclick = async () => addFiles(await pickFiles(true));
+      drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
+      drop.ondragleave = () => drop.classList.remove("over");
+      drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); addFiles([...e.dataTransfer.files]); };
+      box.querySelectorAll(".file").forEach(el => {
+        const f = ev.files.find(x => x.id === el.dataset.fid);
+        const qf = (c) => el.querySelector(c);
+        qf(".fUp").onclick = async () => { const [file] = await pickFiles(false); if (!file) return; await uploadInto(r, file, f); await loadEval(); };
+        if (qf(".fDown")) qf(".fDown").onclick = async () => {
+          const { data, error } = await sb.storage.from(BUCKET).download(f.storage_path);
+          if (error) return toast("받기 실패: " + error.message, true);
+          const url = URL.createObjectURL(data), link = document.createElement("a");
+          link.href = url; link.download = f.file_name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+        };
+        qf(".fUpOrd").onclick = async () => { const list = filesOf(r.id), k = list.indexOf(f); await swapOrder("eval_files", list, k, k - 1); await loadEval(); };
+        qf(".fDel").onclick = async () => {
+          if (!confirm(`'${f.file_name}' 을(를) 삭제할까요?`)) return;
+          if (f.storage_path) await run(sb.storage.from(BUCKET).remove([f.storage_path]));
+          await run(sb.from("eval_files").delete().eq("id", f.id), "삭제했습니다."); await loadEval();
+        };
+      });
+    });
+  }
+
+  // ── 시작 ──
+  (async () => {
+    if (typeof supabase === "undefined") return showLogin("Supabase 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인하세요.");
+    if (!connect()) return showLogin();
+    const { data } = await sb.auth.getSession();
+    if (data.session) showApp(data.session); else showLogin();
+  })();
+})();
+</script>
+</body>
+</html>

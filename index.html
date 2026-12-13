@@ -150,6 +150,7 @@
       <button data-tab="log">접속 기록</button>
       <button data-tab="contacts">팀 연락처</button>
       <button data-tab="eval">평가기준모음</button>
+      <button data-tab="pcbak">PC 백업</button>
     </div>
 
     <!-- 허용 IP · 사용자 -->
@@ -258,6 +259,23 @@
           <p class="muted" style="margin:8px 0 0">파일 미등록 수는 노란 표시. ▲▼ 로 순서를 바꿉니다.</p>
         </div>
         <div id="evDetail"><div class="card"><p class="muted">왼쪽에서 발주처를 고르세요.</p></div></div>
+      </div>
+    </div>
+
+    <!-- PC 백업 (각 PC 헬퍼가 올린 저장 내용·설정) -->
+    <div data-pane="pcbak" class="hidden">
+      <div class="card">
+        <h2>PC 백업<span class="count" id="pbCount"></span></h2>
+        <p class="desc">각 PC 의 헬퍼가 하루 4번(07:50 · 10:50 · 13:50 · 16:50, 바뀐 경우만) 그 PC 에 저장된 내용·설정을 올립니다. PC(IP)마다 최신 1개.
+          비밀번호 등도 그대로 들어 있으니 관리자만 보세요. 매일 메일 백업에도 PC 별 폴더로 들어갑니다.</p>
+        <table><thead><tr><th>사용자</th><th>IP</th><th>헬퍼 버전</th><th>크기</th><th>올린 시각</th><th></th></tr></thead><tbody id="pbRows"></tbody></table>
+      </div>
+      <div class="card hidden" id="pbDetail">
+        <h2 id="pbTitle"></h2>
+        <div class="row-form" style="margin-bottom:8px"><select id="pbFile" style="flex:1"></select>
+          <button id="pbDl">이 파일 받기</button><button id="pbDlAll">전체(JSON) 받기</button></div>
+        <p class="muted" id="pbSkipped"></p>
+        <pre id="pbText" style="max-height:480px;overflow:auto;background:#F8FAFC;border:1px solid var(--border);border-radius:6px;padding:10px;font-size:12px;white-space:pre-wrap;word-break:break-all"></pre>
       </div>
     </div>
   </section>
@@ -542,6 +560,50 @@
   let ev = { cats: [], ags: [], revs: [], files: [], cat: null, ag: null, loaded: false };
   const evExt = (n) => { const m = /\.([A-Za-z0-9]{1,8})$/.exec(n || ""); return m ? m[1].toLowerCase() : "bin"; };
   const fmtSize = (b, t) => b ? (b >= 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB") : (t || "");
+  // ── PC 백업 ──
+  let pb = { rows: [], cur: null };
+  const pbSize = (b) => b >= 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB";
+  function saveAs(name, text) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+    a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+  async function loadPcBackups() {
+    pb.rows = await run(sb.from("pc_backups").select("ip,user_name,app_version,size_bytes,updated_at").order("user_name")) || [];
+    $("#pbCount").textContent = ` ${pb.rows.length}대`;
+    $("#pbRows").innerHTML = pb.rows.length ? pb.rows.map((r, i) => `<tr><td>${esc(r.user_name)}</td><td>${esc(r.ip)}</td>
+      <td>${esc(r.app_version)}</td><td>${pbSize(r.size_bytes || 0)}</td><td>${fmtTime(r.updated_at)}</td>
+      <td style="text-align:right"><button class="small" data-pb="${i}">보기</button>
+      <button class="small danger" data-pbdel="${i}">삭제</button></td></tr>`).join("")
+      : `<tr><td colspan="6" class="muted">아직 올라온 PC 백업이 없습니다. (헬퍼가 켜져 있으면 07:50 · 10:50 · 13:50 · 16:50 에 올라옴)</td></tr>`;
+    $("#pbRows").querySelectorAll("[data-pb]").forEach(b => b.onclick = () => showPcBackup(pb.rows[+b.dataset.pb]));
+    $("#pbRows").querySelectorAll("[data-pbdel]").forEach(b => b.onclick = async () => {
+      const r = pb.rows[+b.dataset.pbdel];
+      if (!confirm(`${r.user_name} (${r.ip}) 의 PC 백업을 삭제할까요?\n(그 PC 의 헬퍼가 다시 켜지면 새로 올라옵니다)`)) return;
+      await run(sb.from("pc_backups").delete().eq("ip", r.ip), "삭제했습니다."); $("#pbDetail").classList.add("hidden"); loadPcBackups();
+    });
+  }
+  async function showPcBackup(r) {
+    const row = await run(sb.from("pc_backups").select("*").eq("ip", r.ip).single());
+    if (!row) return;
+    pb.cur = row;
+    const files = (row.files && row.files.files) || {};
+    const names = Object.keys(files).sort();
+    $("#pbTitle").textContent = `${row.user_name} (${row.ip}) · ${fmtTime(row.updated_at)} · 파일 ${names.length}개`;
+    $("#pbFile").innerHTML = names.map(n => `<option>${esc(n)}</option>`).join("");
+    const sk = (row.files && row.files.skipped) || [];
+    $("#pbSkipped").textContent = sk.length ? "제외된 파일: " + sk.join(", ") : "";
+    const show = () => { const t = files[$("#pbFile").value] || "";
+      let pretty = t; try { pretty = JSON.stringify(JSON.parse(t), null, 1); } catch (e) {}
+      $("#pbText").textContent = pretty; };
+    $("#pbFile").onchange = show; show();
+    $("#pbDl").onclick = () => { const n = $("#pbFile").value; if (n) saveAs(n.split("/").pop(), files[n] || ""); };
+    $("#pbDlAll").onclick = () => saveAs(`PC백업_${row.user_name}_${row.ip}.json`, JSON.stringify(row.files, null, 1));
+    $("#pbDetail").classList.remove("hidden");
+    $("#pbDetail").scrollIntoView({ behavior: "smooth" });
+  }
+  document.querySelector('.tabs button[data-tab="pcbak"]').addEventListener("click", () => loadPcBackups());
+
   async function sha256Hex(file) {
     const buf = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
     return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");

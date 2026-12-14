@@ -151,6 +151,7 @@
       <button data-tab="contacts">팀 연락처</button>
       <button data-tab="eval">평가기준모음</button>
       <button data-tab="pcbak">PC 백업</button>
+      <button data-tab="acct">협회 계정</button>
     </div>
 
     <!-- 허용 IP · 사용자 -->
@@ -276,6 +277,37 @@
           <button id="pbDl">이 파일 받기</button><button id="pbDlAll">전체(JSON) 받기</button></div>
         <p class="muted" id="pbSkipped"></p>
         <pre id="pbText" style="max-height:480px;overflow:auto;background:#F8FAFC;border:1px solid var(--border);border-radius:6px;padding:10px;font-size:12px;white-space:pre-wrap;word-break:break-all"></pre>
+      </div>
+    </div>
+
+    <!-- 협회 계정 (협회 자동화 계정관리 기본값) -->
+    <div data-pane="acct" class="hidden">
+      <div class="card">
+        <h2>협회 자동화 기본 계정</h2>
+        <p class="desc">협회 자동화 → 계정관리 → [DB에서 가져오기] 를 누르면 그 PC 의 계정이 아래 값으로 덮어써집니다.
+          계정 정보가 하나도 없는 PC 는 처음 실행할 때 자동으로 한 번 가져옵니다. 비워 둔 칸은 PC 값을 바꾸지 않습니다.<br>
+          허용 IP 이고 협회자동화 권한이 있는 PC 만 받을 수 있습니다. 비밀번호가 그대로 보이니 관리자만 사용하세요.</p>
+        <div class="row-form"><label style="width:150px">PC 백업에서 채우기</label><select id="acFromPc" style="flex:1"></select>
+          <button id="acFromPcBtn">불러오기</button></div>
+        <p class="muted" style="margin:4px 0 0">PC 백업에 들어 있는 그 PC 의 계정관리 값으로 아래 칸을 채웁니다. [저장]을 눌러야 DB 에 반영됩니다.</p>
+      </div>
+      <div class="card">
+        <h2>공통 <span class="muted" style="font-weight:400;font-size:12px">모든 협회 공통</span></h2>
+        <div class="ev-form" style="display:grid;grid-template-columns:150px 1fr;gap:8px 10px;align-items:center">
+          <label>공동인증서 상호</label><input type="text" id="acCertAlias" placeholder="PC 인증서 목록에 보이는 상호 그대로">
+          <label>인증서 만료일</label><input type="text" id="acCertValid" placeholder="예: 2027-05-31 (모르면 비움)">
+          <label>인증서 비밀번호</label><input type="text" id="acCertPw">
+          <label>사업자등록번호</label><input type="text" id="acBizno" placeholder="000-00-00000">
+          <label>카드사</label><select id="acCard"><option value="">(바꾸지 않음)</option><option>현대카드</option><option>국민카드</option></select>
+          <label>결제ID</label><input type="text" id="acPayId">
+        </div>
+      </div>
+      <div class="card">
+        <h2>협회별 로그인 ID · PW</h2>
+        <p class="desc">협회 자동화 왼쪽 메뉴 기준. 공동인증서로만 로그인하는 곳(기술인협회 · 특허로)은 비워 두면 됩니다.</p>
+        <table class="ct"><thead><tr><th style="width:34%">협회</th><th>로그인 ID</th><th>로그인 PW</th></tr></thead><tbody id="acRows"></tbody></table>
+        <div class="row-form" style="margin-top:12px;justify-content:flex-end"><span class="muted" id="acSaved" style="margin-right:auto"></span>
+          <button class="primary" id="acSave">저장</button></div>
       </div>
     </div>
   </section>
@@ -603,6 +635,64 @@
     $("#pbDetail").scrollIntoView({ behavior: "smooth" });
   }
   document.querySelector('.tabs button[data-tab="pcbak"]').addEventListener("click", () => loadPcBackups());
+
+  // ── 협회 계정 (협회 자동화 계정관리 기본값) ──
+  const AC_COMMON = "공통";
+  let ac = { rows: [] };
+  async function loadAcct() {
+    ac.rows = await run(sb.from("assoc_accounts").select("*").order("sort_order")) || [];
+    if (!ac.rows.length) {
+      $("#acRows").innerHTML = `<tr><td colspan="3" class="muted">assoc_accounts 표가 없습니다. Supabase SQL Editor 에서 build/supabase_assoc_accounts.sql 을 실행하세요.</td></tr>`;
+      return;
+    }
+    const c = (ac.rows.find(r => r.key === AC_COMMON) || {}).data || {};
+    $("#acCertAlias").value = c.cert_alias || ""; $("#acCertValid").value = c.cert_valid_to || "";
+    $("#acCertPw").value = c.cert_pw || ""; $("#acBizno").value = c.bizno || "";
+    $("#acCard").value = c.card || ""; $("#acPayId").value = c.payment_id || "";
+    $("#acRows").innerHTML = ac.rows.filter(r => r.key !== AC_COMMON).map(r => `<tr data-k="${esc(r.key)}">
+      <td>${esc(r.key)}</td><td><input type="text" class="acId" value="${esc((r.data || {}).id || "")}"></td>
+      <td><input type="text" class="acPw" value="${esc((r.data || {}).pw || "")}"></td></tr>`).join("");
+    const last = ac.rows.map(r => r.updated_at).sort().pop();
+    $("#acSaved").textContent = last ? "마지막 저장 " + fmtTime(last) : "";
+    const pcs = await run(sb.from("pc_backups").select("ip,user_name,updated_at").order("user_name")) || [];
+    $("#acFromPc").innerHTML = `<option value="">(PC 선택)</option>` +
+      pcs.map(r => `<option value="${esc(r.ip)}">${esc(r.user_name)} (${esc(r.ip)}) · ${fmtTime(r.updated_at)}</option>`).join("");
+  }
+  $("#acSave").onclick = async () => {
+    const now = new Date().toISOString();
+    const recs = [{ key: AC_COMMON, data: { cert_alias: $("#acCertAlias").value.trim(), cert_valid_to: $("#acCertValid").value.trim(),
+        cert_pw: $("#acCertPw").value, bizno: $("#acBizno").value.trim(), card: $("#acCard").value,
+        payment_id: $("#acPayId").value.trim() }, updated_at: now }];
+    $("#acRows").querySelectorAll("tr[data-k]").forEach(tr => recs.push({ key: tr.dataset.k,
+      data: { id: tr.querySelector(".acId").value.trim(), pw: tr.querySelector(".acPw").value }, updated_at: now }));
+    await run(sb.from("assoc_accounts").upsert(recs, { onConflict: "key" }), "협회 기본 계정을 저장했습니다.");
+    loadAcct();
+  };
+  $("#acFromPcBtn").onclick = async () => {
+    const ip = $("#acFromPc").value; if (!ip) return toast("PC 를 고르세요.", true);
+    const row = await run(sb.from("pc_backups").select("files").eq("ip", ip).single()); if (!row) return;
+    const files = (row.files && row.files.files) || {};
+    let ns = null;
+    for (const [name, text] of Object.entries(files)) {
+      if (!/app_settings\.json$/i.test(name)) continue;
+      try { const j = JSON.parse(text); if (j && j["인증서로그인"]) { ns = j["인증서로그인"]; break; } } catch (e) {}
+    }
+    if (!ns) return toast("이 PC 백업에 협회 자동화 계정관리 값이 없습니다.", true);
+    const cert = ((ns["인증서그룹"] || {})["공용"]) || {};
+    $("#acCertAlias").value = cert["상호"] || ns["인증서상호"] || "";
+    $("#acCertValid").value = cert["만료일"] || ns["인증서만료일"] || "";
+    $("#acCertPw").value = cert["비밀번호"] || ns["인증서비밀번호"] || "";
+    $("#acBizno").value = ns["사업자등록번호"] || "";
+    $("#acCard").value = ns["선택카드사"] || "";
+    $("#acPayId").value = ns["현대카드결제ID"] || "";
+    const accts = ns["협회계정"] || {};
+    $("#acRows").querySelectorAll("tr[data-k]").forEach(tr => {
+      const a = accts[tr.dataset.k]; if (!a) return;
+      tr.querySelector(".acId").value = a.id || ""; tr.querySelector(".acPw").value = a.pw || "";
+    });
+    toast("PC 백업 값으로 채웠습니다. 확인 후 [저장]을 누르세요.");
+  };
+  document.querySelector('.tabs button[data-tab="acct"]').addEventListener("click", () => loadAcct());
 
   async function sha256Hex(file) {
     const buf = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());

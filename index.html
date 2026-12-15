@@ -18,6 +18,8 @@
   const SUPABASE_ANON_KEY = "sb_publishable_KCdkfejvjMFxg7pJyg4BXw__t48tYBz";
 </script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<!-- 엑셀(.xlsx) 읽기 + 한글(.hwp) 파일 구조(OLE) 읽기 -->
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
   :root {
     --bg: #F1F5F9; --surface: #FFFFFF; --border: #E2E8F0; --border-strong: #CBD5E1;
@@ -152,6 +154,7 @@
       <button data-tab="eval">평가기준모음</button>
       <button data-tab="pcbak">PC 백업</button>
       <button data-tab="acct">협회 계정</button>
+      <button data-tab="tech">기술자 명단</button>
     </div>
 
     <!-- 허용 IP · 사용자 -->
@@ -308,6 +311,33 @@
         <table class="ct"><thead><tr><th style="width:34%">협회</th><th>로그인 ID</th><th>로그인 PW</th></tr></thead><tbody id="acRows"></tbody></table>
         <div class="row-form" style="margin-top:12px;justify-content:flex-end"><span class="muted" id="acSaved" style="margin-right:auto"></span>
           <button class="primary" id="acSave">저장</button></div>
+      </div>
+    </div>
+
+    <!-- 기술자 명단 (협회 자동화 기술자선정 저장된 명단 버튼) -->
+    <div data-pane="tech" class="hidden">
+      <div class="card">
+        <h2>기술자 명단 <span class="muted" id="tpCount"></span></h2>
+        <p class="desc">협회 자동화 → 기술자선정 왼쪽 아래 버튼으로 표시됩니다. 사용자가 버튼을 누를 때마다 여기 저장된 최신 명단을 받아 갑니다.
+          한글(.hwp) · 엑셀(.xlsx) 파일을 첨부하면 표에서 연번 · 성명 · 생년월일 · 직무/전문분야를 읽어 명단으로 저장합니다. 실명 · 생년월일이 있으니 관리자만 보세요.</p>
+        <table><thead><tr><th style="width:60px">순서</th><th>버튼 이름</th><th>인원</th><th>원본 파일</th><th>수정 시각</th><th style="width:300px"></th></tr></thead>
+          <tbody id="tpRows"></tbody></table>
+      </div>
+      <div class="card">
+        <h2>명단 추가</h2>
+        <div class="row-form">
+          <input type="text" id="tpNewName" placeholder="버튼 이름 (예: 신규 52명 (2027.01))">
+          <input type="number" id="tpNewOrder" placeholder="순서" style="flex:0 0 80px">
+          <input type="file" id="tpNewFile" accept=".hwp,.xlsx,.xlsm" style="flex:1 1 220px">
+          <button class="primary" id="tpNewBtn">파일 읽고 추가</button>
+        </div>
+        <p class="muted" style="margin:6px 0 0">버튼 이름에 괄호가 있으면 협회 자동화에서는 괄호부터 다음 줄로 표시됩니다. (예: 신규 50명 / (2026.12))</p>
+      </div>
+      <div class="card hidden" id="tpPreview">
+        <h2 id="tpPrevTitle">미리보기</h2>
+        <p class="muted" id="tpPrevNote"></p>
+        <div style="max-height:420px;overflow:auto"><table><thead><tr><th>연번</th><th>성명</th><th>생년월일</th><th>직무/전문분야</th></tr></thead><tbody id="tpPrevRows"></tbody></table></div>
+        <div class="row-form" style="margin-top:12px;justify-content:flex-end"><button id="tpPrevCancel">취소</button><button class="primary" id="tpPrevSave">이 명단으로 저장</button></div>
       </div>
     </div>
   </section>
@@ -693,6 +723,203 @@
     toast("PC 백업 값으로 채웠습니다. 확인 후 [저장]을 누르세요.");
   };
   document.querySelector('.tabs button[data-tab="acct"]').addEventListener("click", () => loadAcct());
+
+  // ── 한글(.hwp) 표에서 기술인 명단 뽑기 (관리자 페이지용) ──
+  // HWP 5.0: OLE 복합 파일 → BodyText/SectionN (raw deflate) → 레코드 → 문단 텍스트(HWPTAG_PARA_TEXT=67)
+  async function hwpTexts(buf, CFB, inflateRaw) {
+    const cfb = CFB.read(new Uint8Array(buf), { type: "array" });
+    const fh = CFB.find(cfb, "FileHeader");
+    if (!fh) throw new Error("한글(HWP 5.0) 파일이 아닙니다.");
+    const flags = fh.content[36] | (fh.content[37] << 8);
+    if (flags & 2) throw new Error("암호가 걸린 한글 파일은 읽을 수 없습니다.");
+    const compressed = !!(flags & 1);
+    const texts = [];
+    for (let i = 0; ; i++) {
+      const sec = (CFB.find(cfb, "/BodyText/Section" + i) || CFB.find(cfb, "BodyText/Section" + i));
+      if (!sec) break;
+      let data = Uint8Array.from(sec.content);
+      if (compressed) data = await inflateRaw(data);
+      let p = 0;
+      const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
+      while (p + 4 <= data.length) {
+        const h = dv.getUint32(p, true); p += 4;
+        const tag = h & 0x3ff; let size = (h >>> 20) & 0xfff;
+        if (size === 0xfff) { size = dv.getUint32(p, true); p += 4; }
+        if (tag === 67) {
+          let s = "";
+          for (let j = 0; j + 1 < size; ) {
+            const c = dv.getUint16(p + j, true);
+            if (c < 32) {
+              // 1칸짜리 제어문자: 0,10,13,24~31 / 나머지는 8칸(16바이트) 확장 제어
+              if ([0, 10, 13, 24, 25, 26, 27, 28, 29, 30, 31].includes(c)) { if (c === 10 || c === 13) s += "\n"; j += 2; }
+              else j += 16;
+            } else { s += String.fromCharCode(c); j += 2; }
+          }
+          texts.push(s.replace(/\n+$/, ""));
+        }
+        p += size;
+      }
+    }
+    return texts;
+  }
+
+  // 문단 텍스트 목록 → 기술인 명단 (연번 / 성명 / 생년월일 / 직무·전문분야)
+  function techRowsFromTexts(texts) {
+    const t = texts.map(x => x.replace(/\s+/g, " ").trim()).filter(x => x !== "");
+    const isNo = x => /^\d{1,4}$/.test(x), isName = x => /^[가-힣](?: ?[가-힣]){1,9}$/.test(x),
+          isBirth = x => /^(19|20)\d{2}[.\-\/]\d{1,2}[.\-\/]\d{1,2}$/.test(x);
+    const skip = /^(○|O|ㅇ|√|v|설계ㆍ시공|설계·시공|건설사업관리|품질관리)$/;
+    const stop = /경력증명서|보유증명서|협회보관용|첨부서류|수수료|유의사항/;
+    const rows = [];
+    for (let i = 0; i + 2 < t.length; i++) {
+      if (!(isNo(t[i]) && isName(t[i + 1]) && isBirth(t[i + 2]))) continue;
+      let field = "";
+      for (let k = i + 3; k < t.length && k <= i + 5; k++) {
+        const x = t[k];
+        if (isNo(x) && k + 2 < t.length && isName(t[k + 1]) && isBirth(t[k + 2])) break;   // 다음 사람
+        if (skip.test(x) || stop.test(x) || isBirth(x) || isNo(x)) continue;
+        if (/^[가-힣A-Za-z0-9·ㆍ ().,\-]+$/.test(x)) { field = x; break; }
+      }
+      const b = t[i + 2].split(/[.\-\/]/);
+      rows.push({ "연번": t[i], "성명": t[i + 1].replace(/ /g, ""),
+                  "생년월일": `${b[0]}.${b[1].padStart(2, "0")}.${b[2].padStart(2, "0")}`,
+                  "직무/전문분야": field.replace(/\s*[·ㆍ]\s*/g, "·") });
+      i += 2;
+    }
+    return rows;
+  }
+
+  // 엑셀(.xlsx) 첫 시트(보이는 시트)에서 명단: 머리글(성명·생년월일·직무/전문분야) 위치를 찾아 읽음
+  function techRowsFromSheet(aoa) {
+    let hr = -1, ci = {};
+    for (let r = 0; r < Math.min(aoa.length, 15) && hr < 0; r++) {
+      const row = (aoa[r] || []).map(v => String(v ?? "").replace(/\s/g, ""));
+      const name = row.findIndex(v => v === "성명" || v === "이름");
+      const birth = row.findIndex(v => v.includes("생년월일"));
+      if (name >= 0 && birth >= 0) {
+        hr = r; ci = { name, birth, no: row.findIndex(v => v === "연번" || v === "번호"),
+                       field: row.findIndex(v => v.includes("전문분야") || v.includes("직무")) };
+      }
+    }
+    if (hr < 0) throw new Error("엑셀에서 '성명'과 '생년월일' 머리글을 찾지 못했습니다.");
+    const rows = [];
+    for (let r = hr + 1; r < aoa.length; r++) {
+      const row = aoa[r] || [];
+      const name = String(row[ci.name] ?? "").replace(/\s/g, "");
+      let birth = row[ci.birth];
+      if (!name || birth === undefined || birth === null || birth === "") continue;
+      if (birth instanceof Date) birth = `${birth.getFullYear()}.${String(birth.getMonth() + 1).padStart(2, "0")}.${String(birth.getDate()).padStart(2, "0")}`;
+      else {
+        const m = String(birth).trim().match(/^(\d{4})[.\-\/ ]?(\d{1,2})[.\-\/ ]?(\d{1,2})/);
+        if (!m) continue;
+        birth = `${m[1]}.${m[2].padStart(2, "0")}.${m[3].padStart(2, "0")}`;
+      }
+      rows.push({ "연번": String(ci.no >= 0 && row[ci.no] !== undefined && row[ci.no] !== "" ? row[ci.no] : rows.length + 1),
+                  "성명": name, "생년월일": birth,
+                  "직무/전문분야": ci.field >= 0 ? String(row[ci.field] ?? "").trim().replace(/\s*[·ㆍ]\s*/g, "·") : "" });
+    }
+    return rows;
+  }
+
+  async function inflateRaw(data) {
+    // 한글 본문 압축 끝에 남는 바이트가 있으면 브라우저가 오류를 내므로, 그 전까지 풀린 내용을 사용
+    const reader = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+    const parts = []; let total = 0;
+    try {
+      for (;;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); total += value.length; }
+    } catch (e) { if (!total) throw new Error("한글 파일 본문을 풀지 못했습니다."); }
+    const out = new Uint8Array(total); let o = 0;
+    for (const p of parts) { out.set(p, o); o += p.length; }
+    return out;
+  }
+  async function techRowsFromFile(file) {
+    const buf = await file.arrayBuffer();
+    const name = file.name.toLowerCase();
+    if (name.endsWith(".hwp")) return techRowsFromTexts(await hwpTexts(buf, XLSX.CFB, inflateRaw));
+    if (name.endsWith(".xlsx") || name.endsWith(".xlsm")) {
+      const wb = XLSX.read(buf, { type: "array", cellDates: true });
+      const sn = wb.SheetNames.find(n => !(wb.Workbook?.Sheets || []).find(x => x.name === n && x.Hidden)) || wb.SheetNames[0];
+      return techRowsFromSheet(XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: true }));
+    }
+    throw new Error("한글(.hwp) 또는 엑셀(.xlsx) 파일만 읽을 수 있습니다. (.hwpx 는 한글에서 .hwp 로 저장해 주세요)");
+  }
+
+  // ── 기술자 명단 탭 ──
+  let tp = { rows: [], pending: null };
+  async function loadTech() {
+    const rows = await run(sb.from("tech_presets").select("*").order("sort_order").order("id"));
+    if (rows === undefined || rows === null) {
+      $("#tpRows").innerHTML = `<tr><td colspan="6" class="muted">tech_presets 표가 없습니다. Supabase SQL Editor 에서 build/supabase_tech_presets.sql 을 실행하세요.</td></tr>`;
+      return;
+    }
+    tp.rows = rows;
+    $("#tpCount").textContent = rows.length + "개";
+    $("#tpRows").innerHTML = rows.map(r => `<tr data-id="${r.id}">
+      <td><input type="number" class="tpOrd" value="${r.sort_order}" style="width:56px"></td>
+      <td><input type="text" class="tpName" value="${esc(r.name)}"></td>
+      <td>${(r.rows || []).length}명</td><td class="muted">${esc(r.file_name)}</td><td class="muted">${fmtTime(r.updated_at)}</td>
+      <td style="white-space:nowrap"><button class="tpView">보기</button>
+        <label class="btn-like"><button class="tpFileBtn">파일로 바꾸기</button><input type="file" class="tpFile" accept=".hwp,.xlsx,.xlsm" hidden></label>
+        <button class="tpSave">이름·순서 저장</button> <button class="danger tpDel">삭제</button></td></tr>`).join("")
+      || `<tr><td colspan="6" class="muted">등록된 명단이 없습니다. 아래에서 추가하세요.</td></tr>`;
+    $("#tpRows").querySelectorAll("tr[data-id]").forEach(tr => {
+      const r = tp.rows.find(x => String(x.id) === tr.dataset.id);
+      tr.querySelector(".tpView").onclick = () => showPreview(r.name + " · 저장된 명단", r.rows || [], null);
+      tr.querySelector(".tpFileBtn").onclick = (e) => { e.preventDefault(); tr.querySelector(".tpFile").click(); };
+      tr.querySelector(".tpFile").onchange = async (e) => {
+        const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+        try {
+          const rows = await techRowsFromFile(f);
+          showPreview(`${r.name} · ${f.name} 에서 읽은 명단`, rows, { id: r.id, file_name: f.name });
+        } catch (err) { toast(err.message || String(err), true); }
+      };
+      tr.querySelector(".tpSave").onclick = async () => {
+        const name = tr.querySelector(".tpName").value.trim(); if (!name) return toast("버튼 이름을 입력하세요.", true);
+        await run(sb.from("tech_presets").update({ name, sort_order: Number(tr.querySelector(".tpOrd").value) || 0,
+                  updated_at: new Date().toISOString() }).eq("id", r.id), "저장했습니다.");
+        loadTech();
+      };
+      tr.querySelector(".tpDel").onclick = async () => {
+        if (!confirm(`'${r.name}' 명단을 삭제할까요? 협회 자동화에서 이 버튼이 사라집니다.`)) return;
+        await run(sb.from("tech_presets").delete().eq("id", r.id), "삭제했습니다.");
+        loadTech();
+      };
+    });
+  }
+  function showPreview(title, rows, pending) {
+    tp.pending = pending ? { ...pending, rows } : null;
+    $("#tpPreview").classList.remove("hidden");
+    $("#tpPrevTitle").textContent = title;
+    const empty = rows.filter(r => !r["직무/전문분야"]).length;
+    $("#tpPrevNote").textContent = `${rows.length}명` + (empty ? ` · 직무/전문분야 빈칸 ${empty}명 (빈칸이면 최상위 직무분야로 발급)` : "") +
+      (pending ? " · 확인 후 [이 명단으로 저장]을 누르세요." : "");
+    $("#tpPrevRows").innerHTML = rows.map(r => `<tr><td>${esc(r["연번"])}</td><td>${esc(r["성명"])}</td><td>${esc(r["생년월일"])}</td><td>${esc(r["직무/전문분야"])}</td></tr>`).join("")
+      || `<tr><td colspan="4" class="muted">읽은 명단이 없습니다. 표에 연번 · 성명 · 생년월일 칸이 있는지 확인하세요.</td></tr>`;
+    $("#tpPrevSave").style.display = pending && rows.length ? "" : "none";
+    $("#tpPreview").scrollIntoView({ behavior: "smooth" });
+  }
+  $("#tpPrevCancel").onclick = () => { tp.pending = null; $("#tpPreview").classList.add("hidden"); };
+  $("#tpPrevSave").onclick = async () => {
+    const p = tp.pending; if (!p) return;
+    const rec = { rows: p.rows, file_name: p.file_name, updated_at: new Date().toISOString() };
+    if (p.id) await run(sb.from("tech_presets").update(rec).eq("id", p.id), "명단을 바꿨습니다.");
+    else await run(sb.from("tech_presets").insert({ ...rec, name: p.name, sort_order: p.sort_order }), "명단을 추가했습니다.");
+    tp.pending = null; $("#tpPreview").classList.add("hidden");
+    $("#tpNewName").value = ""; $("#tpNewOrder").value = ""; $("#tpNewFile").value = "";
+    loadTech();
+  };
+  $("#tpNewBtn").onclick = async () => {
+    const name = $("#tpNewName").value.trim(), f = $("#tpNewFile").files[0];
+    if (!name) return toast("버튼 이름을 입력하세요.", true);
+    if (tp.rows.some(r => r.name === name)) return toast("같은 이름의 명단이 이미 있습니다.", true);
+    if (!f) return toast("한글(.hwp) 또는 엑셀(.xlsx) 파일을 고르세요.", true);
+    try {
+      const rows = await techRowsFromFile(f);
+      const order = Number($("#tpNewOrder").value) || (Math.max(0, ...tp.rows.map(r => r.sort_order || 0)) + 1);
+      showPreview(`${name} · ${f.name} 에서 읽은 명단`, rows, { name, sort_order: order, file_name: f.name });
+    } catch (err) { toast(err.message || String(err), true); }
+  };
+  document.querySelector('.tabs button[data-tab="tech"]').addEventListener("click", () => loadTech());
 
   async function sha256Hex(file) {
     const buf = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());

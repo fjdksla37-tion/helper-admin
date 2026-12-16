@@ -59,6 +59,9 @@
   .row-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .row-form input { flex: 1 1 140px; }
   .muted { color: var(--muted); font-size: 12px; }
+  .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; vertical-align: middle; }
+  .dot.on { background: #16A34A; box-shadow: 0 0 0 3px #DCFCE7; }
+  .dot.off { border: 2px solid #94A3B8; box-sizing: border-box; }
   .pill { display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 11px; font-weight: 700; }
   .pill.on { background: #ECFDF5; color: #047857; } .pill.off { background: #F1F5F9; color: var(--muted); }
   .switch { position: relative; display: inline-block; width: 38px; height: 22px; vertical-align: middle; }
@@ -172,7 +175,7 @@
       <div class="card">
         <h2>허용 목록<span class="count" id="userCount"></span></h2>
         <table>
-          <thead><tr><th>사용</th><th>IP</th><th>사용자</th><th>메모</th><th>마지막 접속</th><th style="width:140px"></th></tr></thead>
+          <thead><tr><th style="width:44px" title="● 헬퍼 켜져 있음 / ○ 꺼져 있음">접속</th><th>사용</th><th>IP</th><th>사용자</th><th>메모</th><th>마지막 접속</th><th style="width:140px"></th></tr></thead>
           <tbody id="userRows"></tbody>
         </table>
       </div>
@@ -445,13 +448,31 @@
     $("#userCount").textContent = `${users.filter(u => u.active).length}명 사용 / 전체 ${users.length}`;
     $("#userRows").innerHTML = users.map(u => `
       <tr data-id="${u.id}">
+        <td style="text-align:center">${isOnline(logs[u.ip])
+            ? '<span class="dot on" title="접속 중 (헬퍼 켜져 있음)"></span>'
+            : '<span class="dot off" title="접속 안 함"></span>'}</td>
         <td><label class="switch"><input type="checkbox" class="act" ${u.active ? "checked" : ""}><span></span></label></td>
         <td class="v-ip">${esc(u.ip)}</td><td class="v-name"><b>${esc(u.user_name)}</b></td>
         <td class="v-memo muted">${esc(u.memo)}</td>
         <td class="muted">${fmtTime(logs[u.ip]?.last_seen)}</td>
         <td style="text-align:right"><button class="edit">수정</button> <button class="danger del">삭제</button></td>
-      </tr>`).join("") || `<tr><td colspan="6" class="muted">등록된 사용자가 없습니다.</td></tr>`;
+      </tr>`).join("") || `<tr><td colspan="7" class="muted">등록된 사용자가 없습니다.</td></tr>`;
+    const n = users.filter(u => isOnline(logs[u.ip])).length;
+    $("#userCount").textContent += ` · 접속 중 ${n}명`;
   }
+  // 헬퍼가 3분마다 알림 → 마지막 알림이 7분 이내이고 종료 알림이 없으면 접속 중
+  function isOnline(lg) {
+    if (!lg || !lg.online || !lg.online_at) return false;
+    return Date.now() - new Date(lg.online_at).getTime() < 7 * 60 * 1000;
+  }
+  // 허용 IP 탭을 보고 있는 동안 1분마다 접속 상태만 새로 받음
+  setInterval(async () => {
+    if (document.hidden || !users || !users.length) return;
+    const pane = document.querySelector('[data-pane="users"]');
+    if (pane && pane.classList.contains("hidden")) return;
+    const { data } = await sb.from("access_log").select("*");
+    if (data) { logs = Object.fromEntries(data.map(r => [r.ip, r])); renderUsers(); }
+  }, 60 * 1000);
   $("#userRows").addEventListener("click", async (e) => {
     const tr = e.target.closest("tr"); if (!tr) return;
     const u = users.find(x => x.id === tr.dataset.id); if (!u) return;

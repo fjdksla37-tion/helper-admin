@@ -222,6 +222,18 @@
           <button class="primary" id="pinSave">이 버전으로 고정</button>
           <button id="pinClear">고정 해제 (최신 자동)</button>
         </div>
+        <h3 style="margin:18px 0 6px;font-size:14px">사용자별 롤백 적용<span class="count" id="pinUserCount"></span></h3>
+        <p class="desc">체크를 끈 PC(개발자 테스트 PC 등)는 고정 중에도 <b>최신 버전</b>을 받습니다.
+          순서: ① 문제 버전 → 이전 버전으로 고정 ② 테스트 PC 체크 끄기 ③ 고친 버전 릴리즈 → 테스트 PC 에서 확인
+          ④ 이상 없으면 [고정 해제] → 모든 PC 최신으로. '현재 버전'은 각 PC 가 3분마다 알려 주는 값입니다.</p>
+        <div class="row-form" style="margin-bottom:6px">
+          <button id="pinAllOn">모두 체크 (전체 롤백)</button>
+          <button id="pinRefresh">새로고침</button>
+        </div>
+        <table>
+          <thead><tr><th style="width:44px">접속</th><th style="width:80px">롤백 적용</th><th>사용자</th><th>IP</th><th>현재 버전</th><th>상태</th></tr></thead>
+          <tbody id="pinRows"></tbody>
+        </table>
       </div>
       <div class="card">
         <h2>API 인증키</h2>
@@ -561,11 +573,56 @@
   // 설정
   // ── 버전 고정 (롤백) ──
   const APP_REPO = "fjdksla37-tion/helper-app";
+  let pinCur = "";
+  const verKey = v => String(v || "").replace(/^v/i, "").split(/[^0-9]+/).filter(Boolean).map(Number);
+  const sameVer = (a, b) => { const x = verKey(a), y = verKey(b);
+    while (x.length < y.length) x.push(0); while (y.length < x.length) y.push(0); return x.join(".") === y.join("."); };
+  function renderPinUsers() {
+    if (!users) return;
+    const list = users.filter(u => u.active);
+    $("#pinRows").innerHTML = list.map(u => {
+      const lg = logs[u.ip] || {}, ver = lg.app_version || "";
+      let st;
+      if (u.pin_skip) st = `<span style="color:#2563EB">테스트 PC · 최신 버전 받음</span>`;
+      else if (!pinCur) st = `<span class="muted">고정 없음</span>`;
+      else if (sameVer(ver, pinCur)) st = `<span style="color:#15803D">✓ ${esc(pinCur)} 적용됨</span>`;
+      else st = `<span style="color:#B45309">대기 (다음 업데이트 확인 때 ${esc(pinCur)} 으로)</span>`;
+      return `<tr data-id="${u.id}">
+        <td style="text-align:center">${isOnline(lg) ? '<span class="dot on"></span>' : '<span class="dot off"></span>'}</td>
+        <td style="text-align:center"><input type="checkbox" class="pinchk" ${u.pin_skip ? "" : "checked"}></td>
+        <td><b>${esc(u.user_name)}</b></td><td class="muted">${esc(u.ip)}</td>
+        <td>${esc(ver) || '<span class="muted">-</span>'}</td><td>${st}</td></tr>`;
+    }).join("") || `<tr><td colspan="6" class="muted">사용 중인 사용자가 없습니다.</td></tr>`;
+    const skip = list.filter(u => u.pin_skip).length;
+    const done = pinCur ? list.filter(u => !u.pin_skip && sameVer((logs[u.ip] || {}).app_version, pinCur)).length : 0;
+    $("#pinUserCount").textContent = `롤백 적용 ${list.length - skip}명 · 제외 ${skip}명` +
+      (pinCur ? ` · 적용 완료 ${done}/${list.length - skip}` : "");
+  }
+  $("#pinRows").addEventListener("change", async (e) => {
+    if (!e.target.classList.contains("pinchk")) return;
+    const u = users.find(x => x.id === e.target.closest("tr").dataset.id); if (!u) return;
+    const skip = !e.target.checked;
+    await run(sb.from("access_users").update({ pin_skip: skip }).eq("id", u.id),
+              `${u.user_name}: ${skip ? "롤백 제외 (최신 버전 받음)" : "롤백 적용"}`);
+    u.pin_skip = skip; renderPinUsers();
+  });
+  $("#pinAllOn").onclick = async () => {
+    const ids = users.filter(u => u.pin_skip).map(u => u.id);
+    if (!ids.length) return toast("이미 모두 롤백 적용 상태입니다.");
+    await run(sb.from("access_users").update({ pin_skip: false }).in("id", ids), "모든 사용자에 롤백 적용");
+    users.forEach(u => u.pin_skip = false); renderPinUsers();
+  };
+  $("#pinRefresh").onclick = async () => {
+    const { data } = await sb.from("access_log").select("*");
+    if (data) logs = Object.fromEntries(data.map(r => [r.ip, r]));
+    loadPin();
+  };
   async function loadPin() {
     const { data } = await sb.from("access_config").select("value").eq("key", "pinned_version");
     const cur = (data && data[0] && data[0].value) || "";
     $("#pinNow").textContent = cur ? `지금: ${cur} 으로 고정됨` : "지금: 고정 없음 (최신 자동)";
     $("#pinNow").style.color = cur ? "#B45309" : "";
+    pinCur = cur; renderPinUsers();
     try {
       const r = await fetch(`https://api.github.com/repos/${APP_REPO}/releases?per_page=30`);
       const rel = await r.json();

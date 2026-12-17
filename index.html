@@ -271,6 +271,13 @@
 
     <!-- PC 백업 (각 PC 헬퍼가 올린 저장 내용·설정) -->
     <div data-pane="pcbak" class="hidden">
+      <div class="card" id="peCard">
+        <h2>오류 알림<span class="count" id="peCount"></span></h2>
+        <p class="desc">각 PC 의 헬퍼가 보낸 오류입니다 (저장 파일 암호화 실패 · PC 백업 실패 등). 같은 내용은 횟수만 늘어납니다.
+          확인한 뒤 [삭제]를 눌러야 사라집니다. (SQL: build/supabase_pc_errors.sql)</p>
+        <table><thead><tr><th>사용자</th><th>IP</th><th>종류</th><th>내용</th><th>횟수</th><th>처음</th><th>마지막</th><th></th></tr></thead>
+          <tbody id="peRows"></tbody></table>
+      </div>
       <div class="card">
         <h2>PC 백업<span class="count" id="pbCount"></span></h2>
         <p class="desc">각 PC 의 헬퍼가 하루 4번(07:50 · 10:50 · 13:50 · 16:50, 바뀐 경우만) 그 PC 에 저장된 내용·설정을 올립니다. PC(IP)마다 최신 1개.
@@ -441,6 +448,7 @@
     $("#expDate").value = exp.slice(0, 10); $("#expTime").value = (exp.slice(11, 19) || "23:59:59");
     $("#graceDays").value = conf.offline_grace_days ?? "0";
     renderUsers(); renderMatrix(); renderLog(lg);
+    loadPcErrors();                                       // 오류 알림 개수를 [PC 백업] 탭에 표시
   }
 
   // 허용 목록
@@ -654,7 +662,36 @@
     a.href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
     a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
+  // ── PC 오류 알림 ──
+  async function loadPcErrors() {
+    const { data, error } = await sb.from("pc_errors").select("*").order("last_at", { ascending: false });
+    if (error) {
+      $("#peRows").innerHTML = `<tr><td colspan="8" class="muted">오류 알림 표가 없습니다. Supabase SQL Editor 에서 build/supabase_pc_errors.sql 을 실행하세요.</td></tr>`;
+      $("#peCount").textContent = ""; setPcErrBadge(0); return;
+    }
+    $("#peCount").textContent = data.length ? `${data.length}건` : "";
+    setPcErrBadge(data.length);
+    const nw = 'style="white-space:nowrap"';
+    $("#peRows").innerHTML = data.map(r => `<tr data-id="${r.id}">
+        <td ${nw}><b>${esc(r.user_name)}</b></td><td ${nw}>${esc(r.ip)}</td>
+        <td ${nw}><span class="pill" style="background:#FEF2F2;color:#B91C1C">${esc(r.kind)}</span></td>
+        <td style="word-break:break-all">${esc(r.message)}</td><td ${nw}>${r.count}회</td>
+        <td class="muted" ${nw}>${fmtTime(r.first_at)}</td><td class="muted" ${nw}>${fmtTime(r.last_at)}</td>
+        <td ${nw}><button class="danger peDel">삭제</button></td></tr>`).join("")
+      || `<tr><td colspan="8" class="muted">오류 알림이 없습니다.</td></tr>`;
+    $("#peRows").querySelectorAll(".peDel").forEach(b => b.onclick = async () => {
+      const id = b.closest("tr").dataset.id;
+      await run(sb.from("pc_errors").delete().eq("id", id), "삭제했습니다.");
+      loadPcErrors();
+    });
+  }
+  function setPcErrBadge(n) {
+    const tab = document.querySelector('.tabs button[data-tab="pcbak"]');
+    if (tab) tab.innerHTML = "PC 백업" + (n ? ` <span class="pill" style="background:#DC2626;color:#fff;margin-left:4px">${n}</span>` : "");
+  }
+
   async function loadPcBackups() {
+    loadPcErrors();
     pb.rows = await run(sb.from("pc_backups").select("ip,user_name,app_version,size_bytes,updated_at").order("user_name")) || [];
     $("#pbCount").textContent = ` ${pb.rows.length}대`;
     $("#pbRows").innerHTML = pb.rows.length ? pb.rows.map((r, i) => `<tr><td>${esc(r.user_name)}</td><td>${esc(r.ip)}</td>

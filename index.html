@@ -573,8 +573,14 @@
   // 설정
   // ── 버전 고정 (롤백) ──
   const APP_REPO = "fjdksla37-tion/helper-app";
+  // 버전 고정 기능이 처음 들어간 버전. 이보다 낮은 버전으로 되돌리면 그 PC 는 고정을 몰라서
+  // 곧바로 최신 버전 업데이트를 묻고 → 다시 롤백 → 반복되므로 고를 수 없게 함
+  const PIN_MIN = "v26.12.17.02";
   let pinCur = "";
   const verKey = v => String(v || "").replace(/^v/i, "").split(/[^0-9]+/).filter(Boolean).map(Number);
+  const verLess = (a, b) => { const x = verKey(a), y = verKey(b);
+    for (let i = 0; i < Math.max(x.length, y.length); i++) { const p = x[i] || 0, q = y[i] || 0; if (p !== q) return p < q; }
+    return false; };
   const sameVer = (a, b) => { const x = verKey(a), y = verKey(b);
     while (x.length < y.length) x.push(0); while (y.length < x.length) y.push(0); return x.join(".") === y.join("."); };
   function renderPinUsers() {
@@ -622,14 +628,18 @@
     const cur = (data && data[0] && data[0].value) || "";
     $("#pinNow").textContent = cur ? `지금: ${cur} 으로 고정됨` : "지금: 고정 없음 (최신 자동)";
     $("#pinNow").style.color = cur ? "#B45309" : "";
+    if (cur && verLess(cur, PIN_MIN))
+      $("#pinNow").textContent += `  ⚠ ${PIN_MIN} 보다 낮은 버전은 롤백 기능이 없어 업데이트가 반복됩니다. [고정 해제] 하세요.`;
     pinCur = cur; renderPinUsers();
     try {
       const r = await fetch(`https://api.github.com/repos/${APP_REPO}/releases?per_page=30`);
       const rel = await r.json();
       $("#pinSel").innerHTML = rel.filter(x => !x.draft).map((x, i) => {
         const has = (x.assets || []).some(a => /helpersetup\.exe$/i.test(a.name));
-        return `<option value="${esc(x.tag_name)}" ${x.tag_name === cur ? "selected" : ""}>${esc(x.tag_name)}${i === 0 ? "  (최신)" : ""}` +
-               `  · ${new Date(x.published_at).toLocaleDateString("ko-KR")}${has ? "" : "  · 설치 파일 없음"}</option>`;
+        const old = verLess(x.tag_name, PIN_MIN);
+        return `<option value="${esc(x.tag_name)}" ${x.tag_name === cur ? "selected" : ""} ${old ? "disabled" : ""}>${esc(x.tag_name)}${i === 0 ? "  (최신)" : ""}` +
+               `  · ${new Date(x.published_at).toLocaleDateString("ko-KR")}${has ? "" : "  · 설치 파일 없음"}` +
+               `${old ? "  · 롤백 기능 없는 버전 (선택 불가)" : ""}</option>`;
       }).join("") || `<option value="">릴리즈가 없습니다</option>`;
     } catch (e) {
       $("#pinSel").innerHTML = `<option value="">GitHub 릴리즈 목록을 불러오지 못했습니다</option>`;
@@ -637,6 +647,7 @@
   }
   $("#pinSave").onclick = async () => {
     const tag = $("#pinSel").value; if (!tag) return toast("버전을 고르세요.", true);
+    if (verLess(tag, PIN_MIN)) return toast(`${PIN_MIN} 보다 낮은 버전으로는 고정할 수 없습니다 (롤백 기능 없음).`, true);
     if (!confirm(`모든 PC 의 헬퍼를 ${tag} 으로 고정할까요?\n\n다음 업데이트 확인 때 각 PC 가 이 버전으로 바뀝니다 (낮은 버전이면 되돌림).`)) return;
     await saveConfig("pinned_version", tag, `${tag} 으로 고정했습니다.`); loadPin();
   };

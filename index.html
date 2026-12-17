@@ -213,6 +213,17 @@
         </div>
       </div>
       <div class="card">
+        <h2>버전 고정 (롤백)<span class="count" id="pinNow"></span></h2>
+        <p class="desc">패치가 잘못됐을 때 모든 PC 를 helper-app 의 이전 버전으로 되돌립니다. 각 PC 는 다음 업데이트 확인 때
+          (헬퍼 시작 · 08 · 11 · 14 · 17시 · [지금 확인]) 고른 버전으로 바뀌고, 고정 중에는 최신 버전으로 올라가지 않습니다.
+          고친 새 버전을 올린 뒤 <b>[고정 해제]</b> 하면 다시 최신 버전으로 자동 업데이트됩니다. (SQL: build/supabase_pin_version.sql)</p>
+        <div class="row-form">
+          <select id="pinSel" style="flex:1"><option value="">(릴리즈 목록 불러오는 중…)</option></select>
+          <button class="primary" id="pinSave">이 버전으로 고정</button>
+          <button id="pinClear">고정 해제 (최신 자동)</button>
+        </div>
+      </div>
+      <div class="card">
         <h2>API 인증키</h2>
         <p class="desc">여기에 넣은 인증키를 허용된 PC 의 Helper 가 받아서 씁니다(해당 프로그램 권한이 있는 PC 만). Helper 에는 입력 칸이 없습니다.
           PC 에는 저장되지 않고, 각 PC 가 Helper 시작 때와 08 · 11 · 14 · 17시, 자정에 받아 갑니다.</p>
@@ -548,6 +559,36 @@
   });
 
   // 설정
+  // ── 버전 고정 (롤백) ──
+  const APP_REPO = "fjdksla37-tion/helper-app";
+  async function loadPin() {
+    const { data } = await sb.from("access_config").select("value").eq("key", "pinned_version");
+    const cur = (data && data[0] && data[0].value) || "";
+    $("#pinNow").textContent = cur ? `지금: ${cur} 으로 고정됨` : "지금: 고정 없음 (최신 자동)";
+    $("#pinNow").style.color = cur ? "#B45309" : "";
+    try {
+      const r = await fetch(`https://api.github.com/repos/${APP_REPO}/releases?per_page=30`);
+      const rel = await r.json();
+      $("#pinSel").innerHTML = rel.filter(x => !x.draft).map((x, i) => {
+        const has = (x.assets || []).some(a => /helpersetup\.exe$/i.test(a.name));
+        return `<option value="${esc(x.tag_name)}" ${x.tag_name === cur ? "selected" : ""}>${esc(x.tag_name)}${i === 0 ? "  (최신)" : ""}` +
+               `  · ${new Date(x.published_at).toLocaleDateString("ko-KR")}${has ? "" : "  · 설치 파일 없음"}</option>`;
+      }).join("") || `<option value="">릴리즈가 없습니다</option>`;
+    } catch (e) {
+      $("#pinSel").innerHTML = `<option value="">GitHub 릴리즈 목록을 불러오지 못했습니다</option>`;
+    }
+  }
+  $("#pinSave").onclick = async () => {
+    const tag = $("#pinSel").value; if (!tag) return toast("버전을 고르세요.", true);
+    if (!confirm(`모든 PC 의 헬퍼를 ${tag} 으로 고정할까요?\n\n다음 업데이트 확인 때 각 PC 가 이 버전으로 바뀝니다 (낮은 버전이면 되돌림).`)) return;
+    await saveConfig("pinned_version", tag, `${tag} 으로 고정했습니다.`); loadPin();
+  };
+  $("#pinClear").onclick = async () => {
+    if (!confirm("버전 고정을 풀까요? 각 PC 가 다음 업데이트 확인 때 최신 버전으로 올라갑니다.")) return;
+    await saveConfig("pinned_version", "", "고정을 풀었습니다. (최신 자동 업데이트)"); loadPin();
+  };
+  document.querySelector('.tabs button[data-tab="config"]').addEventListener("click", () => loadPin());
+
   async function saveConfig(key, value, msg) {
     await run(sb.from("access_config").upsert({ key, value, updated_at: new Date().toISOString() }), msg);
   }

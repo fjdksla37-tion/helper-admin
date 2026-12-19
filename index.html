@@ -407,15 +407,23 @@
       <div class="card">
         <h2>공개 게시물 <span class="count" id="ovCount"></span></h2>
         <p class="desc">수집 PC(헬퍼 · 업무중복도 수집기)가 매일 새벽 전국 고시공고 게시판에서 '중복'·'중첩'을 검색해 찾은 <b>업무중복도·업무중첩도 공개</b> 글입니다.
-          의견제출 기간이 짧으니 <b>마감일</b>을 먼저 보세요. 첨부 내용 뽑기(용역·업체·기술인·수행 중인 용역)와 헬퍼 검색 화면은 다음 단계에서 붙습니다.</p>
+          의견제출 기간이 짧으니 <b>마감일</b>을 먼저 보세요. 첨부는 수집 PC 가 받아 기술인·업체·수행 중 용역으로 정리하고, 헬퍼 '업무중복도'에서 찾아 봅니다.
+          필요 없는 글은 <b>삭제</b>하면 정리된 내용도 같이 지워집니다 (원문 게시물이 사라져도 지우기 전까지는 정리 내용이 남아 있음).</p>
         <div class="row-form" style="margin-bottom:10px">
           <select id="ovStatus" style="flex:0 0 150px"><option value="">전체</option><option value="new" selected>새 글</option>
             <option value="checked">확인</option><option value="extracted">추출 완료</option><option value="ignored">무시</option></select>
           <input type="text" id="ovSearch" placeholder="발주처 · 제목 · 용역명 검색">
           <button id="ovReload">새로고침</button>
         </div>
+        <div class="row-form" style="margin-bottom:10px;align-items:center">
+          <span class="muted" style="flex:0 0 auto">한꺼번에 지우기:</span>
+          <select id="ovOld" style="flex:0 0 190px"><option value="6">등록일 6개월 지난 글</option><option value="12" selected>등록일 1년 지난 글</option>
+            <option value="24">등록일 2년 지난 글</option></select>
+          <button class="danger" id="ovDelOld" style="flex:0 0 auto">지난 글 삭제</button>
+          <button class="danger" id="ovDelIgn" style="flex:0 0 auto">'무시' 글 모두 삭제</button>
+        </div>
         <div style="max-height:560px;overflow:auto"><table><thead><tr><th style="width:96px">등록일</th><th style="width:150px">발주처 · 게시판</th><th>제목 (누르면 원문)</th>
-          <th style="width:110px">의견 마감</th><th style="width:60px">첨부</th><th style="width:96px">첨부 정리</th><th style="width:104px">상태</th></tr></thead><tbody id="ovRows"></tbody></table></div>
+          <th style="width:110px">의견 마감</th><th style="width:60px">첨부</th><th style="width:96px">첨부 정리</th><th style="width:150px">상태</th></tr></thead><tbody id="ovRows"></tbody></table></div>
       </div>
       <div class="card">
         <h2>수집 PC <span class="count" id="ovcCount"></span></h2>
@@ -1548,9 +1556,17 @@
           ${p.project_name ? `<br><span class="muted">용역: ${esc(p.project_name)}</span>` : ""}
           ${p.url ? "" : `<br><span class="muted">게시물 주소 없음 → 게시판 목록에서 번호·제목으로 찾기</span>`}</td>
         <td>${due}</td><td title="${esc(atts.join("\n"))}">${atts.length ? atts.length + "개" : "-"}</td>
-        <td title="${esc((p.parse_files || []).map(f => (f.status || "") + " · " + (f.name || "")).join("\n"))}">${ovParse(p)}</td>
-        <td><select class="ovSt">${Object.entries(OV_ST).map(([k, v]) => `<option value="${k}"${k === p.status ? " selected" : ""}>${v}</option>`).join("")}</select></td></tr>`;
+        <td title="${esc((p.parse_files || []).map(f => (f.status || "") + " · " + (f.name || "") + (f.why ? " · " + f.why : "") + (f.heads ? "\n    " + f.heads.join("\n    ") : "")).join("\n"))}">${ovParse(p)}</td>
+        <td style="white-space:nowrap"><select class="ovSt" style="width:86px">${Object.entries(OV_ST).map(([k, v]) => `<option value="${k}"${k === p.status ? " selected" : ""}>${v}</option>`).join("")}</select>
+          <button class="danger ovDel" title="이 글과 정리된 내용 삭제">삭제</button></td></tr>`;
     }).join("") || `<tr><td colspan="7" class="muted">해당하는 게시물이 없습니다.</td></tr>`;
+    $("#ovRows").querySelectorAll(".ovDel").forEach(btn => btn.onclick = async () => {
+      const id = +btn.closest("tr").dataset.id, p = ov.posts.find(x => x.id === id);
+      const n = ((p.overlap_records || [])[0] || {}).count || 0;
+      if (!confirm(`'${p.title.slice(0, 60)}' 을(를) 삭제할까요?` + (n ? `\n정리된 ${n}줄도 같이 지워지고 되돌릴 수 없습니다.` : "\n되돌릴 수 없습니다."))) return;
+      await run(sb.from("overlap_posts").delete().eq("id", id), "삭제했습니다.");
+      ov.posts = ov.posts.filter(x => x.id !== id); renderOverlap();
+    });
     $("#ovRows").querySelectorAll(".ovSt").forEach(sel => sel.onchange = async () => {
       const id = +sel.closest("tr").dataset.id;
       await run(sb.from("overlap_posts").update({ status: sel.value, updated_at: new Date().toISOString() }).eq("id", id), "상태를 바꿨습니다.");
@@ -1660,7 +1676,7 @@
     const n = ((p.overlap_records || [])[0] || {}).count || 0;
     const st = p.parse_status || "";
     if (st === "ok") return `<span class="pill on">${n}줄</span>`;
-    const lab = { "": "정리 전", scan: "스캔 PDF", none: "표 없음", no_file: "첨부 없음", no_url: "주소 없음", error: "오류" }[st] || st;
+    const lab = { "": "정리 전", scan: "스캔 PDF", none: "표 없음", no_file: "받기 실패", no_att: "첨부 없음", no_url: "주소 없음", error: "오류" }[st] || st;
     return `<span class="pill off">${lab}</span>`;
   }
   // 검색 주소: 붙여 넣은 주소의 검색어(중복/중첩, UTF-8 · EUC-KR)를 {kw} 로
@@ -1676,6 +1692,22 @@
   $("#ovbFilter").onchange = renderOverlap;
   $("#ovbSearch").oninput = renderOverlap;
   $("#ovReload").onclick = loadOverlap;
+  $("#ovDelOld").onclick = async () => {
+    const m = +$("#ovOld").value, d = new Date(); d.setMonth(d.getMonth() - m);
+    const cut = d.toISOString().slice(0, 10);
+    const n = ov.posts.filter(p => p.posted_on && p.posted_on < cut).length;
+    if (!n) return toast(`등록일이 ${cut} 이전인 글이 없습니다.`);
+    if (!confirm(`등록일이 ${cut} 이전인 글 ${n}건과 정리된 내용을 모두 삭제할까요?\n되돌릴 수 없습니다.`)) return;
+    await run(sb.from("overlap_posts").delete().lt("posted_on", cut), `${n}건을 삭제했습니다.`);
+    await loadOverlap();
+  };
+  $("#ovDelIgn").onclick = async () => {
+    const n = ov.posts.filter(p => p.status === "ignored").length;
+    if (!n) return toast("'무시' 상태인 글이 없습니다.");
+    if (!confirm(`'무시' 상태인 글 ${n}건과 정리된 내용을 모두 삭제할까요?\n되돌릴 수 없습니다.`)) return;
+    await run(sb.from("overlap_posts").delete().eq("status", "ignored"), `${n}건을 삭제했습니다.`);
+    await loadOverlap();
+  };
   $("#ovNow").onclick = async () => {
     if (!ov.cols.some(c => c.active)) return toast("먼저 수집 PC 를 추가하세요.", true);
     if (!confirm("지금 수집을 시작할까요?\n수집 PC 가 3분 안에 시작해서 감시 게시판을 모두 확인합니다.")) return;

@@ -421,7 +421,7 @@
         <h2>수집 PC <span class="count" id="ovcCount"></span></h2>
         <p class="desc">업무중복도 수집기를 돌릴 PC 입니다 (허용 IP 중에서 고름). 헬퍼가 켜져 있으면 <b>1순위는 매일 03시, 2순위는 04시, 3순위는 05시…</b>부터 자동으로 수집합니다.
           앞 순위 PC 가 그날 수집을 끝냈으면 뒤 순위는 쉬고, 앞 PC 가 꺼져 있거나 20분 넘게 멈추면 다음 순위가 이어받습니다.
-          <b>[지금 수집]</b>을 누르면 수집 PC 가 1분 안에 바로 시작합니다 (1순위가 꺼져 있으면 5분 뒤 2순위).
+          <b>[지금 수집]</b>을 누르면 수집 PC 가 3분 안에 시작합니다 (1순위가 꺼져 있으면 5분 뒤 2순위).
           '프로그램별 허용'에서 <b>업무중복도 수집기</b>도 이 PC 에 허용해 주세요.</p>
         <div class="row-form" style="margin-bottom:10px">
           <select id="ovcIp" style="flex:1 1 260px"></select>
@@ -1598,7 +1598,7 @@
     if (live) msg = `● 수집 중 (${esc(userOf(live.ip) || live.ip)}, ${shortT(live.started_at)} 시작) · ${esc(live.summary || "시작 준비")}`;
     else if (pend) {
       const mins = Math.floor((Date.now() - new Date(pend.requested_at)) / 60000);
-      msg = `요청됨 ${shortT(pend.requested_at)} · 수집 PC 가 받기를 기다리는 중` + (mins >= 3 ? ` (${mins}분째 — 수집 PC 와 헬퍼가 켜져 있는지 확인)` : "");
+      msg = `요청됨 ${shortT(pend.requested_at)} · 수집 PC 가 받기를 기다리는 중` + (mins >= 6 ? ` (${mins}분째 — 수집 PC 와 헬퍼가 켜져 있는지 확인)` : "");
     } else if (ov.runs[0]) {
       const r = ov.runs[0];
       msg = `마지막 수집: ${esc(r.run_date)} ${r.finished_at ? shortT(r.finished_at) : ""} ${r.ok ? "완료" : r.finished_at ? "중단" : "멈춤"} · ${esc(r.summary || "")}`;
@@ -1667,7 +1667,7 @@
   $("#ovReload").onclick = loadOverlap;
   $("#ovNow").onclick = async () => {
     if (!ov.cols.some(c => c.active)) return toast("먼저 수집 PC 를 추가하세요.", true);
-    if (!confirm("지금 수집을 시작할까요?\n수집 PC 가 1분 안에 시작해서 감시 게시판을 모두 확인합니다.")) return;
+    if (!confirm("지금 수집을 시작할까요?\n수집 PC 가 3분 안에 시작해서 감시 게시판을 모두 확인합니다.")) return;
     await run(sb.from("overlap_requests").insert({ requested_by: adminEmail }), "요청했습니다. 수집 PC 가 곧 시작합니다.");
     await loadOverlap();
   };

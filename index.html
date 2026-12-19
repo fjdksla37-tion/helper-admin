@@ -78,6 +78,21 @@
     min-width: 130px; box-shadow: inset -1px 0 0 var(--border-strong); }
   .matrix thead th:first-child { z-index: 3; background: #F8FAFC; }
   .matrix tbody tr:hover td { background: #F8FAFC; }
+  /* 평가기준 표 편집기 (엑셀처럼 칸을 직접 입력) */
+  .grid-ed { grid-column: 2; }
+  .grid-bar { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; align-items: center; }
+  .grid-bar button { padding: 3px 9px; font-size: 12px; }
+  .grid-bar .sep { width: 1px; height: 18px; background: var(--border-strong); margin: 0 4px; }
+  .grid-wrap { overflow: auto; max-height: 420px; border: 1px solid var(--border-strong); border-radius: 6px; }
+  .grid-wrap table { border-collapse: collapse; width: auto; min-width: 100%; }
+  .grid-wrap th.gh, .grid-wrap td.gh { background: #F1F5F9; color: var(--muted); font-size: 11px; font-weight: 400; text-align: center;
+    padding: 2px 6px; border: 1px solid var(--border); min-width: 28px; user-select: none; cursor: pointer; }
+  .grid-wrap td.gc { border: 1px solid var(--border); padding: 0; min-width: 90px; vertical-align: top; background: #fff; }
+  .grid-wrap tr:first-child td.gc { background: #F8FAFC; font-weight: 700; }
+  .grid-wrap td.gc div { min-height: 30px; padding: 6px 8px; outline: none; white-space: pre-wrap; word-break: keep-all; }
+  .grid-wrap td.gc.on { box-shadow: inset 0 0 0 2px var(--primary); }
+  .grid-wrap tr:hover td { background: inherit; }
+  .grid-wrap .sel-row td.gc, .grid-wrap td.gc.sel-col { background: #EFF6FF; }
   .matrix .bulk { display: flex; gap: 3px; justify-content: center; }
   .matrix .bulk button { padding: 1px 6px; font-size: 10px; font-weight: 600; }
   .matrix th.prog { text-align: center; min-width: 96px; font-size: 11px; line-height: 1.4; }
@@ -1201,10 +1216,111 @@
   };
   $("#evNoticeSave").onclick = () => run(sb.from("eval_meta").upsert({ key: "notice", value: $("#evNotice").value.trim() }), "안내를 저장했습니다.");
 
-  // 표: 한 줄에 한 행, 칸은 탭(엑셀에서 복사) 또는 | 로 구분
-  const tableToText = (t) => (t || []).map(r => r.join("\t")).join("\n");
-  const textToTable = (s) => { const rows = s.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
-      .map(l => (l.includes("\t") ? l.split("\t") : l.split("|")).map(c => c.trim())); return rows.length ? rows : null; };
+  // 표 편집기: 엑셀처럼 칸에 직접 입력 · 행/열 추가·삭제 · 엑셀에서 복사한 범위 붙여 넣기 (첫 줄 = 머리글)
+  //   Enter = 아래 칸, Tab = 오른쪽 칸(끝이면 다음 줄), Alt+Enter = 칸 안 줄바꿈
+  function gridEditor(host, data) {
+    let g = (data && data.length) ? data.map(r => r.map(c => String(c ?? ""))) : [];
+    const width = () => Math.max(0, ...g.map(r => r.length));
+    const square = () => { const w = width(); g.forEach(r => { while (r.length < w) r.push(""); }); };
+    let cur = { r: 0, c: 0 };
+    const colName = (i) => { let s = ""; i++; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+    function draw(focus) {
+      square();
+      const w = width();
+      host.innerHTML = `
+        <div class="grid-bar">
+          ${g.length ? `
+          <button type="button" data-a="rowUp">↑ 위에 행</button><button type="button" data-a="rowDown">↓ 아래에 행</button>
+          <button type="button" data-a="rowDel" class="danger">행 삭제</button><span class="sep"></span>
+          <button type="button" data-a="colLeft">← 왼쪽에 열</button><button type="button" data-a="colRight">→ 오른쪽에 열</button>
+          <button type="button" data-a="colDel" class="danger">열 삭제</button><span class="sep"></span>
+          <button type="button" data-a="clear" class="danger">표 지우기</button>
+          <span class="muted" style="margin-left:6px">${g.length}행 × ${w}열 · 첫 줄 = 머리글 · 엑셀 범위 붙여넣기 가능</span>`
+          : `<button type="button" data-a="new">+ 표 만들기 (3행 × 3열)</button>
+             <span class="muted" style="margin-left:6px">또는 엑셀에서 범위를 복사해 아래 칸에 붙여 넣기</span>`}
+        </div>
+        <div class="grid-wrap">${g.length ? `<table>
+          <tr><th class="gh"></th>${[...Array(w)].map((_, c) => `<th class="gh" data-col="${c}" title="열 선택">${colName(c)}</th>`).join("")}</tr>
+          ${g.map((row, r) => `<tr data-r="${r}"><td class="gh" data-row="${r}" title="행 선택">${r + 1}</td>${row.map((v, c) =>
+            `<td class="gc" data-r="${r}" data-c="${c}"><div contenteditable="true" spellcheck="false">${esc(v)}</div></td>`).join("")}</tr>`).join("")}
+          </table>` : `<div contenteditable="true" class="grid-paste" style="min-height:40px;padding:8px;outline:none;color:var(--muted)">여기에 붙여 넣기</div>`}</div>`;
+      if (focus) setTimeout(() => focusCell(cur.r, cur.c, true), 0);
+    }
+    function cellDiv(r, c) { return host.querySelector(`td.gc[data-r="${r}"][data-c="${c}"] div`); }
+    function focusCell(r, c, all) {   // all = 칸 내용 전체 선택(엑셀처럼 바로 입력하면 바뀜)
+      const d = cellDiv(r, c); if (!d) return; d.focus();
+      const rg = document.createRange(); rg.selectNodeContents(d); if (!all) rg.collapse(false);
+      const sl = getSelection(); sl.removeAllRanges(); sl.addRange(rg);
+    }
+    function sync() {   // 화면 → 데이터
+      host.querySelectorAll("td.gc").forEach(td => { g[+td.dataset.r][+td.dataset.c] = td.firstElementChild.innerText.replace(/\n$/, ""); });
+    }
+    function pasteAt(r0, c0, text) {
+      const rows = text.replace(/\r/g, "").replace(/\n$/, "").split("\n").map(l => l.split("\t"));
+      rows.forEach((row, i) => { const r = r0 + i; while (g.length <= r) g.push([]);
+        row.forEach((v, j) => { const c = c0 + j; while (g[r].length <= c) g[r].push(""); g[r][c] = v.trim(); }); });
+      square();
+    }
+    host.addEventListener("focusin", (e) => {
+      const td = e.target.closest("td.gc"); if (!td) return;
+      host.querySelectorAll("td.gc.on").forEach(x => x.classList.remove("on")); td.classList.add("on");
+      cur = { r: +td.dataset.r, c: +td.dataset.c };
+    });
+    host.addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-a]");
+      const hr = e.target.closest("td.gh[data-row]"), hc = e.target.closest("th.gh[data-col]");
+      if (hr) { cur.r = +hr.dataset.row; focusCell(cur.r, cur.c); return; }
+      if (hc) { cur.c = +hc.dataset.col; focusCell(cur.r, cur.c); return; }
+      if (!b) return;
+      sync(); const w = width(), a = b.dataset.a;
+      if (a === "new") { g = [["", "", ""], ["", "", ""], ["", "", ""]]; cur = { r: 0, c: 0 }; }
+      else if (a === "rowUp") g.splice(cur.r, 0, Array(w).fill(""));
+      else if (a === "rowDown") { g.splice(cur.r + 1, 0, Array(w).fill("")); cur.r++; }
+      else if (a === "rowDel") { if (!confirm(`${cur.r + 1}행을 삭제할까요?`)) return; g.splice(cur.r, 1); cur.r = Math.min(cur.r, g.length - 1); }
+      else if (a === "colLeft") g.forEach(r => r.splice(cur.c, 0, ""));
+      else if (a === "colRight") { g.forEach(r => r.splice(cur.c + 1, 0, "")); cur.c++; }
+      else if (a === "colDel") { if (!confirm(`${colName(cur.c)}열을 삭제할까요?`)) return; g.forEach(r => r.splice(cur.c, 1)); cur.c = Math.max(0, Math.min(cur.c, width() - 1)); if (!width()) g = []; }
+      else if (a === "clear") { if (!confirm("표를 모두 지울까요? (저장해야 반영됩니다)")) return; g = []; }
+      draw(g.length > 0);
+    });
+    host.addEventListener("keydown", (e) => {
+      const td = e.target.closest("td.gc"); if (!td) return;
+      const r = +td.dataset.r, c = +td.dataset.c;
+      if (e.key === "Enter" && e.altKey) { e.preventDefault(); document.execCommand("insertLineBreak"); return; }
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault(); sync();
+        if (r + 1 >= g.length) { g.push(Array(width()).fill("")); cur = { r: r + 1, c }; draw(true); } else focusCell(r + 1, c, true);
+      } else if (e.key === "Tab") {
+        e.preventDefault(); const w = width();
+        let nr = r, nc = c + (e.shiftKey ? -1 : 1);
+        if (nc >= w) { nc = 0; nr++; } if (nc < 0) { nc = w - 1; nr--; }
+        if (nr < 0) return;
+        if (nr >= g.length) { sync(); g.push(Array(w).fill("")); cur = { r: nr, c: nc }; draw(true); } else focusCell(nr, nc, true);
+      }
+    });
+    host.addEventListener("paste", (e) => {
+      const text = (e.clipboardData || window.clipboardData).getData("text/plain"); if (!text) return;
+      const td = e.target.closest("td.gc");
+      if (td && !text.includes("\t") && !/\n./.test(text.replace(/\r/g, ""))) {   // 한 칸짜리 글자는 그냥 붙여 넣기(서식 없이)
+        e.preventDefault(); document.execCommand("insertText", false, text.replace(/\r?\n$/, "")); return;
+      }
+      e.preventDefault(); sync();
+      if (td) { cur = { r: +td.dataset.r, c: +td.dataset.c }; pasteAt(cur.r, cur.c, text); }
+      else { g = []; cur = { r: 0, c: 0 }; pasteAt(0, 0, text); }
+      draw(true);
+    });
+    draw(false);
+    return {
+      value() {   // 저장용: 끝쪽 빈 줄·빈 열은 뺌, 비었으면 null
+        sync(); const t = g.map(r => r.map(c => c.trim()));
+        while (t.length && t[t.length - 1].every(c => !c)) t.pop();
+        let w = Math.max(0, ...t.map(r => r.length));
+        while (w > 0 && t.every(r => !(r[w - 1] || ""))) { t.forEach(r => r.length = Math.min(r.length, w - 1)); w--; }
+        return t.length && w ? t.map(r => { const x = r.slice(0, w); while (x.length < w) x.push(""); return x; }) : null;
+      },
+    };
+  }
+  let agGrid = null;
 
   function renderEvDetail() {
     const a = ev.ags.find(x => x.id === ev.ag);
@@ -1217,7 +1333,7 @@
           <label>발주처</label><input type="text" id="agName" value="${esc(a.name)}">
           <label>기준일</label><input type="text" id="agBasis" value="${esc(a.basis)}" placeholder="2025.08.13 / 별도 용역별 확정공고">
           <label>메모</label><textarea id="agNote" rows="2" placeholder="투자실적 변경, 신인도 항목 등">${esc(a.note)}</textarea>
-          <label>표</label><textarea id="agTable" rows="3" placeholder="엑셀에서 표를 복사해 붙여 넣기 (첫 줄 = 머리글)">${esc(tableToText(a.table_data))}</textarea>
+          <label>표</label><div id="agTable" class="grid-ed"></div>
         </div>
         <div class="bar" style="display:flex;gap:6px;justify-content:space-between;margin-top:10px">
           <button class="danger" id="agDel">발주처 삭제</button>
@@ -1227,10 +1343,11 @@
       <div class="card"><h2>개정 이력<span class="count">${revs.length}건 · 위가 최신</span></h2>
         <div id="revList" style="margin-top:10px">${revs.map((r, i) => revHtml(r, i, revs.length)).join("") || `<p class="muted">개정 이력이 없습니다. [+ 새 개정] 을 누르세요.</p>`}</div>
       </div>`;
+    agGrid = gridEditor($("#agTable"), a.table_data);
     $("#agSave").onclick = async () => {
       const name = $("#agName").value.trim(); if (!name) return toast("발주처 이름을 입력하세요.", true);
       await run(sb.from("eval_agencies").update({ name, basis: $("#agBasis").value.trim(), note: $("#agNote").value.trim(),
-        table_data: textToTable($("#agTable").value), updated_at: new Date().toISOString() }).eq("id", a.id), "저장했습니다.");
+        table_data: agGrid.value(), updated_at: new Date().toISOString() }).eq("id", a.id), "저장했습니다.");
       await loadEval();
     };
     $("#agDel").onclick = async () => {

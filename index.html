@@ -415,7 +415,7 @@
           <button id="ovReload">새로고침</button>
         </div>
         <div style="max-height:560px;overflow:auto"><table><thead><tr><th style="width:96px">등록일</th><th style="width:150px">발주처 · 게시판</th><th>제목 (누르면 원문)</th>
-          <th style="width:110px">의견 마감</th><th style="width:60px">첨부</th><th style="width:104px">상태</th></tr></thead><tbody id="ovRows"></tbody></table></div>
+          <th style="width:110px">의견 마감</th><th style="width:60px">첨부</th><th style="width:96px">첨부 정리</th><th style="width:104px">상태</th></tr></thead><tbody id="ovRows"></tbody></table></div>
       </div>
       <div class="card">
         <h2>수집 PC <span class="count" id="ovcCount"></span></h2>
@@ -1518,7 +1518,7 @@
   const OVB_ST = { unchecked: ["아직 안 봄", "off"], ok: ["정상", "on"], no_search: ["검색창 못 찾음", "bad"], error: ["오류", "bad"] };
   async function loadOverlap() {
     const [p, b, c, r, rq] = await Promise.all([
-      run(sb.from("overlap_posts").select("*").order("posted_on", { ascending: false, nullsFirst: false }).limit(2000)),
+      run(sb.from("overlap_posts").select("*, overlap_records(count)").order("posted_on", { ascending: false, nullsFirst: false }).limit(2000)),
       run(sb.from("overlap_boards").select("*").order("sido").order("agency")),
       sb.from("overlap_collectors").select("*").order("priority"),
       sb.from("overlap_runs").select("*").order("started_at", { ascending: false }).limit(14),
@@ -1548,8 +1548,9 @@
           ${p.project_name ? `<br><span class="muted">용역: ${esc(p.project_name)}</span>` : ""}
           ${p.url ? "" : `<br><span class="muted">게시물 주소 없음 → 게시판 목록에서 번호·제목으로 찾기</span>`}</td>
         <td>${due}</td><td title="${esc(atts.join("\n"))}">${atts.length ? atts.length + "개" : "-"}</td>
+        <td title="${esc((p.parse_files || []).map(f => (f.status || "") + " · " + (f.name || "")).join("\n"))}">${ovParse(p)}</td>
         <td><select class="ovSt">${Object.entries(OV_ST).map(([k, v]) => `<option value="${k}"${k === p.status ? " selected" : ""}>${v}</option>`).join("")}</select></td></tr>`;
-    }).join("") || `<tr><td colspan="6" class="muted">해당하는 게시물이 없습니다.</td></tr>`;
+    }).join("") || `<tr><td colspan="7" class="muted">해당하는 게시물이 없습니다.</td></tr>`;
     $("#ovRows").querySelectorAll(".ovSt").forEach(sel => sel.onchange = async () => {
       const id = +sel.closest("tr").dataset.id;
       await run(sb.from("overlap_posts").update({ status: sel.value, updated_at: new Date().toISOString() }).eq("id", id), "상태를 바꿨습니다.");
@@ -1653,6 +1654,14 @@
         await run(sb.from("overlap_boards").delete().eq("id", id), "삭제했습니다."); await loadOverlap();
       };
     });
+  }
+  // 첨부 정리 상태 (마우스를 올리면 파일별 결과)
+  function ovParse(p) {
+    const n = ((p.overlap_records || [])[0] || {}).count || 0;
+    const st = p.parse_status || "";
+    if (st === "ok") return `<span class="pill on">${n}줄</span>`;
+    const lab = { "": "정리 전", scan: "스캔 PDF", none: "표 없음", no_file: "첨부 없음", no_url: "주소 없음", error: "오류" }[st] || st;
+    return `<span class="pill off">${lab}</span>`;
   }
   // 검색 주소: 붙여 넣은 주소의 검색어(중복/중첩, UTF-8 · EUC-KR)를 {kw} 로
   function ovSearchTpl(u) {

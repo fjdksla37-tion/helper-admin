@@ -182,6 +182,7 @@
       <button data-tab="pcbak">PC 백업</button>
       <button data-tab="acct">협회 계정</button>
       <button data-tab="tech">기술자 명단</button>
+      <button data-tab="ovl">업무중복도</button>
     </div>
 
     <!-- 허용 IP · 사용자 -->
@@ -398,6 +399,35 @@
           <input type="text" id="tpPrevName" placeholder="예: 신규 52명 (2027.01)"></div>
         <div style="max-height:420px;overflow:auto"><table><thead><tr><th>연번</th><th>성명</th><th>생년월일</th><th>직무/전문분야</th></tr></thead><tbody id="tpPrevRows"></tbody></table></div>
         <div class="row-form" style="margin-top:12px;justify-content:flex-end"><button id="tpPrevCancel">취소</button><button class="primary" id="tpPrevSave">이 명단으로 저장</button></div>
+      </div>
+    </div>
+
+    <!-- 업무중복도·업무중첩도 공개 게시물 (매일 새벽 자동 수집) -->
+    <div data-pane="ovl" class="hidden">
+      <div class="card">
+        <h2>공개 게시물 <span class="count" id="ovCount"></span></h2>
+        <p class="desc">매일 새벽(3:48) 전국 검색과 감시 게시판 읽기로 찾은 <b>업무중복도·업무중첩도 공개</b> 글입니다. 새 글이 있으면 메일로도 알립니다.
+          의견제출 기간이 짧으니 <b>마감일</b>을 먼저 보세요. 첨부 내용 뽑기(용역·업체·기술인·수행 중인 용역)와 헬퍼 검색 화면은 다음 단계에서 붙습니다.</p>
+        <div class="row-form" style="margin-bottom:10px">
+          <select id="ovStatus" style="flex:0 0 150px"><option value="">전체</option><option value="new" selected>새 글</option>
+            <option value="checked">확인</option><option value="extracted">추출 완료</option><option value="ignored">무시</option></select>
+          <input type="text" id="ovSearch" placeholder="발주처 · 제목 · 용역명 검색">
+          <button id="ovReload">새로고침</button>
+        </div>
+        <div style="max-height:560px;overflow:auto"><table><thead><tr><th style="width:96px">등록일</th><th style="width:150px">발주처 · 게시판</th><th>제목 (누르면 원문)</th>
+          <th style="width:110px">의견 마감</th><th style="width:60px">첨부</th><th style="width:104px">상태</th></tr></thead><tbody id="ovRows"></tbody></table></div>
+      </div>
+      <div class="card">
+        <h2>감시 게시판 <span class="count" id="ovbCount"></span></h2>
+        <p class="desc">새벽마다 직접 읽는 게시판입니다. 검색으로 처음 발견한 게시판은 자동으로 추가됩니다. 끄면 직접 읽기만 멈추고(검색은 계속), 바꾼 내용은 다음 새벽 작업부터 반영됩니다.</p>
+        <div class="row-form" style="margin-bottom:10px">
+          <input type="text" id="ovbAgency" placeholder="발주처" style="flex:0 0 160px">
+          <input type="text" id="ovbName" placeholder="게시판 이름" style="flex:0 0 160px">
+          <input type="text" id="ovbUrl" placeholder="게시판 목록 주소 (https://…)">
+          <button class="primary" id="ovbAdd">추가</button>
+        </div>
+        <table><thead><tr><th style="width:60px">읽기</th><th style="width:160px">발주처</th><th style="width:160px">게시판</th><th>목록 주소</th><th style="width:110px">마지막 확인</th><th style="width:70px"></th></tr></thead>
+          <tbody id="ovbRows"></tbody></table>
       </div>
     </div>
   </section>
@@ -1448,6 +1478,69 @@
       });
     });
   }
+
+  // ── 업무중복도 공개 게시물 ──
+  const ov = { posts: [], boards: [] };
+  const OV_ST = { new: "새 글", checked: "확인", extracted: "추출 완료", ignored: "무시" };
+  async function loadOverlap() {
+    const [p, b] = await Promise.all([
+      run(sb.from("overlap_posts").select("*").order("posted_on", { ascending: false, nullsFirst: false }).limit(2000)),
+      run(sb.from("overlap_boards").select("*").order("agency")),
+    ]);
+    ov.posts = p || []; ov.boards = b || []; renderOverlap();
+  }
+  function renderOverlap() {
+    const st = $("#ovStatus").value, q = $("#ovSearch").value.trim().toLowerCase();
+    const today = new Date().toISOString().slice(0, 10);
+    const rows = ov.posts.filter(p => (!st || p.status === st) &&
+      (!q || [p.agency, p.board_name, p.title, p.project_name].join(" ").toLowerCase().includes(q)));
+    const nNew = ov.posts.filter(p => p.status === "new").length;
+    $("#ovCount").textContent = `${rows.length}건 표시 · 전체 ${ov.posts.length}건 · 새 글 ${nNew}건`;
+    $("#ovRows").innerHTML = rows.map(p => {
+      const link = p.url || p.list_url;
+      const due = p.opinion_to ? (p.opinion_to < today ? `<span class="muted">${esc(p.opinion_to)} 지남</span>` : `<b style="color:var(--danger)">${esc(p.opinion_to)}</b>`) : `<span class="muted">-</span>`;
+      const atts = (p.attachments || []).map(a => a.name).filter(Boolean);
+      return `<tr data-id="${p.id}"><td style="white-space:nowrap">${esc(p.posted_on || "-")}</td>
+        <td>${esc(p.agency)}<br><span class="muted">${esc(p.board_name)}${p.post_no ? " · " + esc(p.post_no) : ""}</span></td>
+        <td>${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">${esc(p.title)}</a>` : esc(p.title)}
+          ${p.url ? "" : `<br><span class="muted">게시물 주소 없음 → 게시판 목록에서 번호·제목으로 찾기</span>`}</td>
+        <td>${due}</td><td title="${esc(atts.join("\n"))}">${atts.length ? atts.length + "개" : "-"}</td>
+        <td><select class="ovSt">${Object.entries(OV_ST).map(([k, v]) => `<option value="${k}"${k === p.status ? " selected" : ""}>${v}</option>`).join("")}</select></td></tr>`;
+    }).join("") || `<tr><td colspan="6" class="muted">해당하는 게시물이 없습니다.</td></tr>`;
+    $("#ovRows").querySelectorAll(".ovSt").forEach(sel => sel.onchange = async () => {
+      const id = +sel.closest("tr").dataset.id;
+      await run(sb.from("overlap_posts").update({ status: sel.value, updated_at: new Date().toISOString() }).eq("id", id), "상태를 바꿨습니다.");
+      const p = ov.posts.find(x => x.id === id); if (p) p.status = sel.value; renderOverlap();
+    });
+    $("#ovbCount").textContent = `${ov.boards.filter(b => b.active).length}곳 읽는 중 · 전체 ${ov.boards.length}곳`;
+    $("#ovbRows").innerHTML = ov.boards.map(b => `<tr data-id="${b.id}">
+        <td><label class="switch"><input type="checkbox" class="ovbOn"${b.active ? " checked" : ""}><span></span></label></td>
+        <td>${esc(b.agency)}</td><td>${esc(b.board_name)}${b.found_by === "manual" ? ' <span class="pill off">직접 추가</span>' : ""}</td>
+        <td style="word-break:break-all"><a href="${esc(b.list_url)}" target="_blank" rel="noopener" class="muted">${esc(b.list_url)}</a></td>
+        <td class="muted">${fmtTime(b.last_checked_at)}</td><td><button class="danger ovbDel" style="white-space:nowrap">삭제</button></td></tr>`).join("")
+      || `<tr><td colspan="6" class="muted">감시 게시판이 없습니다.</td></tr>`;
+    $("#ovbRows").querySelectorAll("tr[data-id]").forEach(tr => {
+      const id = +tr.dataset.id, b = ov.boards.find(x => x.id === id);
+      tr.querySelector(".ovbOn").onchange = async (e) => {
+        await run(sb.from("overlap_boards").update({ active: e.target.checked }).eq("id", id), e.target.checked ? "읽기를 켰습니다." : "읽기를 껐습니다.");
+        b.active = e.target.checked; renderOverlap();
+      };
+      tr.querySelector(".ovbDel").onclick = async () => {
+        if (!confirm(`'${b.agency} · ${b.board_name}' 감시 게시판을 삭제할까요? (이미 모은 게시물은 남습니다)`)) return;
+        await run(sb.from("overlap_boards").delete().eq("id", id), "삭제했습니다."); await loadOverlap();
+      };
+    });
+  }
+  $("#ovStatus").onchange = renderOverlap;
+  $("#ovSearch").oninput = renderOverlap;
+  $("#ovReload").onclick = loadOverlap;
+  $("#ovbAdd").onclick = async () => {
+    const agency = $("#ovbAgency").value.trim(), name = $("#ovbName").value.trim(), url = $("#ovbUrl").value.trim();
+    if (!agency || !/^https?:\/\//.test(url)) return toast("발주처와 게시판 목록 주소(https://…)를 입력하세요.", true);
+    await run(sb.from("overlap_boards").insert({ agency, board_name: name, list_url: url, found_by: "manual" }), "추가했습니다.");
+    $("#ovbAgency").value = $("#ovbName").value = $("#ovbUrl").value = ""; await loadOverlap();
+  };
+  document.querySelector('.tabs button[data-tab="ovl"]').addEventListener("click", () => loadOverlap());
 
   // ── 시작 ──
   (async () => {

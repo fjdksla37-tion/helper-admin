@@ -408,7 +408,8 @@
         <h2>공개 게시물 <span class="count" id="ovCount"></span></h2>
         <p class="desc">수집 PC(헬퍼 · 업무중복도 수집기)가 매일 새벽 전국 고시공고 게시판에서 '중복'·'중첩'을 검색해 찾은 <b>업무중복도·업무중첩도 공개</b> 글입니다.
           의견제출 기간이 짧으니 <b>마감일</b>을 먼저 보세요. 첨부는 수집 PC 가 받아 기술인·업체·수행 중 용역으로 정리하고, 헬퍼 '업무중복도'에서 찾아 봅니다.
-          필요 없는 글은 <b>삭제</b>하면 정리된 내용도 같이 지워집니다 (원문 게시물이 사라져도 지우기 전까지는 정리 내용이 남아 있음).</p>
+          기술인 · 업체별 정리 자료 중 필요 없는 줄은 헬퍼 '업무중복도'의 기술인 · 업체 화면에서 지웁니다
+          ('프로그램별 허용'에서 <b>업무중복도 자료 삭제</b>를 받은 PC 만). 아래 '한꺼번에 지우기'는 오래된 글을 통째로 지울 때 씁니다.</p>
         <div class="row-form" style="margin-bottom:10px">
           <select id="ovStatus" style="flex:0 0 150px"><option value="">전체</option><option value="new" selected>새 글</option>
             <option value="checked">확인</option><option value="extracted">추출 완료</option><option value="ignored">무시</option></select>
@@ -941,9 +942,11 @@
     if (!row) return;
     pb.cur = row;
     const files = (row.files && row.files.files) || {};
-    const names = Object.keys(files).sort();
+    const sz = n => new Blob([files[n] || ""]).size;
+    const kb = b => b >= 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB";
+    const names = Object.keys(files).sort((a, b) => sz(b) - sz(a));     // 큰 파일부터
     $("#pbTitle").textContent = `${row.user_name} (${row.ip}) · ${fmtTime(row.updated_at)} · 파일 ${names.length}개`;
-    $("#pbFile").innerHTML = names.map(n => `<option>${esc(n)}</option>`).join("");
+    $("#pbFile").innerHTML = names.map(n => `<option value="${esc(n)}">${esc(n)}  —  ${kb(sz(n))}</option>`).join("");
     const sk = (row.files && row.files.skipped) || [];
     $("#pbSkipped").textContent = sk.length ? "제외된 파일: " + sk.join(", ") : "";
     const show = () => { const t = files[$("#pbFile").value] || "";
@@ -1557,16 +1560,8 @@
           ${p.url ? "" : `<br><span class="muted">게시물 주소 없음 → 게시판 목록에서 번호·제목으로 찾기</span>`}</td>
         <td>${due}</td><td title="${esc(atts.join("\n"))}">${atts.length ? atts.length + "개" : "-"}</td>
         <td title="${esc((p.parse_files || []).map(f => (f.status || "") + " · " + (f.name || "") + (f.why ? " · " + f.why : "") + (f.heads ? "\n    " + f.heads.join("\n    ") : "")).join("\n"))}">${ovParse(p)}</td>
-        <td style="white-space:nowrap"><select class="ovSt" style="width:86px">${Object.entries(OV_ST).map(([k, v]) => `<option value="${k}"${k === p.status ? " selected" : ""}>${v}</option>`).join("")}</select>
-          <button class="danger ovDel" title="이 글과 정리된 내용 삭제">삭제</button></td></tr>`;
+        <td style="white-space:nowrap"><select class="ovSt" style="width:86px">${Object.entries(OV_ST).map(([k, v]) => `<option value="${k}"${k === p.status ? " selected" : ""}>${v}</option>`).join("")}</select></td></tr>`;
     }).join("") || `<tr><td colspan="7" class="muted">해당하는 게시물이 없습니다.</td></tr>`;
-    $("#ovRows").querySelectorAll(".ovDel").forEach(btn => btn.onclick = async () => {
-      const id = +btn.closest("tr").dataset.id, p = ov.posts.find(x => x.id === id);
-      const n = ((p.overlap_records || [])[0] || {}).count || 0;
-      if (!confirm(`'${p.title.slice(0, 60)}' 을(를) 삭제할까요?` + (n ? `\n정리된 ${n}줄도 같이 지워지고 되돌릴 수 없습니다.` : "\n되돌릴 수 없습니다."))) return;
-      await run(sb.from("overlap_posts").delete().eq("id", id), "삭제했습니다.");
-      ov.posts = ov.posts.filter(x => x.id !== id); renderOverlap();
-    });
     $("#ovRows").querySelectorAll(".ovSt").forEach(sel => sel.onchange = async () => {
       const id = +sel.closest("tr").dataset.id;
       await run(sb.from("overlap_posts").update({ status: sel.value, updated_at: new Date().toISOString() }).eq("id", id), "상태를 바꿨습니다.");

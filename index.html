@@ -627,13 +627,15 @@
   // 프로그램별 허용
   function renderMatrix() {
     const act = users.filter(u => u.active);
-    const head = `<tr><th>사용자</th>${programs.map(p => `
+    // 업무중복도 수집(관리)는 [업무중복도] 탭 '수집 PC' 목록을 따라 자동 허용 → 여기에는 안 보임
+    const progs = programs.filter(p => p.key !== "overlap");
+    const head = `<tr><th>사용자</th>${progs.map(p => `
       <th class="prog"><label>${esc(p.name)}
         <span class="switch" title="켜면 체크한 사람만 사용"><input type="checkbox" class="restrict" data-key="${p.key}" ${p.restricted ? "checked" : ""}><span></span></span>
         <span class="muted">${p.restricted ? "지정한 사람만" : "모두 허용"}</span></label>
         ${p.restricted ? `<div class="bulk"><button class="bulkon" data-key="${p.key}" title="사용 중인 모든 사람 체크">전체 체크</button>` +
           `<button class="bulkoff" data-key="${p.key}" title="모두 체크 해제">전체 해제</button></div>` : ""}</th>`).join("")}</tr>`;
-    const rows = act.map(u => `<tr><td><b>${esc(u.user_name)}</b><div class="muted">${esc(u.ip)}</div></td>${programs.map(p =>
+    const rows = act.map(u => `<tr><td><b>${esc(u.user_name)}</b><div class="muted">${esc(u.ip)}</div></td>${progs.map(p =>
       p.restricted
         ? `<td class="cell"><input type="checkbox" class="perm" data-key="${p.key}" data-ip="${esc(u.ip)}" ${perms.has(p.key + "|" + u.ip) ? "checked" : ""}></td>`
         : `<td class="cell all">✓</td>`).join("")}</tr>`).join("");

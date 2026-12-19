@@ -421,6 +421,7 @@
         <h2>수집 PC <span class="count" id="ovcCount"></span></h2>
         <p class="desc">업무중복도 수집기를 돌릴 PC 입니다 (허용 IP 중에서 고름). 헬퍼가 켜져 있으면 <b>1순위는 매일 03시, 2순위는 04시, 3순위는 05시…</b>부터 자동으로 수집합니다.
           앞 순위 PC 가 그날 수집을 끝냈으면 뒤 순위는 쉬고, 앞 PC 가 꺼져 있거나 20분 넘게 멈추면 다음 순위가 이어받습니다.
+          <b>[지금 수집]</b>을 누르면 수집 PC 가 1분 안에 바로 시작합니다 (1순위가 꺼져 있으면 5분 뒤 2순위).
           '프로그램별 허용'에서 <b>업무중복도 수집기</b>도 이 PC 에 허용해 주세요.</p>
         <div class="row-form" style="margin-bottom:10px">
           <select id="ovcIp" style="flex:1 1 260px"></select>
@@ -430,7 +431,12 @@
         </div>
         <table><thead><tr><th style="width:60px">사용</th><th style="width:70px">순위</th><th style="width:130px">IP</th><th style="width:120px">사용자</th><th>메모</th><th style="width:70px"></th></tr></thead>
           <tbody id="ovcRows"></tbody></table>
-        <h3 style="margin:16px 0 6px;font-size:14px">최근 수집</h3>
+        <div class="row-form" style="margin:14px 0 4px;align-items:center">
+          <button class="primary" id="ovNow" style="flex:0 0 auto">지금 수집</button>
+          <button id="ovNowCancel" class="danger hidden" style="flex:0 0 auto">요청 취소</button>
+          <span id="ovNowState" class="muted" style="flex:1 1 auto"></span>
+        </div>
+        <h3 style="margin:12px 0 6px;font-size:14px">최근 수집</h3>
         <table><thead><tr><th style="width:96px">날짜</th><th style="width:130px">수집 PC</th><th style="width:150px">시작 → 끝</th><th style="width:80px">결과</th><th>요약</th></tr></thead>
           <tbody id="ovrRows"></tbody></table>
       </div>
@@ -506,7 +512,7 @@
       return showLogin("관리자로 등록되지 않은 계정입니다. SQL 의 admin_users 에 이메일을 추가하세요.");
     }
     $("#loginView").classList.add("hidden"); $("#appView").classList.remove("hidden");
-    $("#logoutBtn").classList.remove("hidden"); $("#who").textContent = session.user.email;
+    $("#logoutBtn").classList.remove("hidden"); $("#who").textContent = session.user.email; adminEmail = session.user.email || "";
     await loadAll();
   }
   $("#loginBtn").onclick = async () => {
@@ -1504,17 +1510,19 @@
   }
 
   // ── 업무중복도 공개 게시물 ──
-  const ov = { posts: [], boards: [], cols: [], runs: [] };
+  const ov = { posts: [], boards: [], cols: [], runs: [], reqs: [] };
+  let ovTimer = null, adminEmail = "";
   const OV_ST = { new: "새 글", checked: "확인", extracted: "추출 완료", ignored: "무시" };
   const OVB_ST = { unchecked: ["아직 안 봄", "off"], ok: ["정상", "on"], no_search: ["검색창 못 찾음", "bad"], error: ["오류", "bad"] };
   async function loadOverlap() {
-    const [p, b, c, r] = await Promise.all([
+    const [p, b, c, r, rq] = await Promise.all([
       run(sb.from("overlap_posts").select("*").order("posted_on", { ascending: false, nullsFirst: false }).limit(2000)),
       run(sb.from("overlap_boards").select("*").order("sido").order("agency")),
       sb.from("overlap_collectors").select("*").order("priority"),
       sb.from("overlap_runs").select("*").order("started_at", { ascending: false }).limit(14),
+      sb.from("overlap_requests").select("*").order("requested_at", { ascending: false }).limit(5),
     ]);
-    ov.posts = p || []; ov.boards = b || []; ov.cols = c.data || []; ov.runs = r.data || [];
+    ov.posts = p || []; ov.boards = b || []; ov.cols = c.data || []; ov.runs = r.data || []; ov.reqs = rq.data || [];
     if (c.error) toast("수집 PC 표가 없습니다: build/supabase_overlap_collect.sql 을 먼저 실행하세요.", true);
     if (!users.length) { try { users = await run(sb.from("access_users").select("*").order("user_name")) || []; } catch (e) {} }
     renderOverlap();
@@ -1578,9 +1586,31 @@
     $("#ovrRows").innerHTML = ov.runs.map(r => {
       const res = r.finished_at ? (r.ok ? '<span class="pill on">완료</span>' : '<span class="pill" style="background:#FEF2F2;color:#B91C1C">중단</span>')
         : (Date.now() - new Date(r.heartbeat_at) < 20 * 60 * 1000 ? '<span class="pill" style="background:#EFF6FF;color:#1D4ED8">진행 중</span>' : '<span class="pill off">멈춤</span>');
-      return `<tr><td>${esc(r.run_date)}</td><td>${esc(userOf(r.ip) || r.ip)}</td><td class="muted">${shortT(r.started_at)} → ${r.finished_at ? shortT(r.finished_at) : shortT(r.heartbeat_at) + "…"}</td>
+      const kind = r.request_id ? "관리자 요청" : r.manual ? "직접 실행" : "매일";
+      return `<tr><td>${esc(r.run_date)}<br><span class="muted">${kind}</span></td><td>${esc(userOf(r.ip) || r.ip)}</td><td class="muted">${shortT(r.started_at)} → ${r.finished_at ? shortT(r.finished_at) : shortT(r.heartbeat_at) + "…"}</td>
         <td>${res}</td><td class="muted">${esc(r.summary)}</td></tr>`;
     }).join("") || `<tr><td colspan="5" class="muted">아직 수집 기록이 없습니다.</td></tr>`;
+
+    // 지금 수집 상태
+    const live = ov.runs.find(r => !r.finished_at && Date.now() - new Date(r.heartbeat_at) < 20 * 60 * 1000);
+    const pend = ov.reqs.find(q => !q.picked_at && Date.now() - new Date(q.requested_at) < 12 * 3600 * 1000);
+    let msg = "";
+    if (live) msg = `● 수집 중 (${esc(userOf(live.ip) || live.ip)}, ${shortT(live.started_at)} 시작) · ${esc(live.summary || "시작 준비")}`;
+    else if (pend) {
+      const mins = Math.floor((Date.now() - new Date(pend.requested_at)) / 60000);
+      msg = `요청됨 ${shortT(pend.requested_at)} · 수집 PC 가 받기를 기다리는 중` + (mins >= 3 ? ` (${mins}분째 — 수집 PC 와 헬퍼가 켜져 있는지 확인)` : "");
+    } else if (ov.runs[0]) {
+      const r = ov.runs[0];
+      msg = `마지막 수집: ${esc(r.run_date)} ${r.finished_at ? shortT(r.finished_at) : ""} ${r.ok ? "완료" : r.finished_at ? "중단" : "멈춤"} · ${esc(r.summary || "")}`;
+    }
+    $("#ovNowState").innerHTML = msg;
+    $("#ovNow").disabled = !!(live || pend) || !ov.cols.some(c => c.active);
+    $("#ovNowCancel").classList.toggle("hidden", !pend || !!live);
+    $("#ovNowCancel").dataset.id = pend ? pend.id : "";
+    clearTimeout(ovTimer);
+    if (live || pend) ovTimer = setTimeout(() => {          // 진행 중이면 20초마다 새로 (탭을 보고 있을 때만)
+      if (!document.querySelector('[data-pane="ovl"]').classList.contains("hidden")) loadOverlap();
+    }, 20000);
 
     // 감시 게시판
     const bf = $("#ovbFilter").value, bq = $("#ovbSearch").value.trim().toLowerCase();
@@ -1635,6 +1665,17 @@
   $("#ovbFilter").onchange = renderOverlap;
   $("#ovbSearch").oninput = renderOverlap;
   $("#ovReload").onclick = loadOverlap;
+  $("#ovNow").onclick = async () => {
+    if (!ov.cols.some(c => c.active)) return toast("먼저 수집 PC 를 추가하세요.", true);
+    if (!confirm("지금 수집을 시작할까요?\n수집 PC 가 1분 안에 시작해서 감시 게시판을 모두 확인합니다.")) return;
+    await run(sb.from("overlap_requests").insert({ requested_by: adminEmail }), "요청했습니다. 수집 PC 가 곧 시작합니다.");
+    await loadOverlap();
+  };
+  $("#ovNowCancel").onclick = async () => {
+    const id = +$("#ovNowCancel").dataset.id; if (!id) return;
+    await run(sb.from("overlap_requests").delete().eq("id", id).is("picked_at", null), "요청을 취소했습니다.");
+    await loadOverlap();
+  };
   $("#ovcAdd").onclick = async () => {
     const ip = $("#ovcIp").value; if (!ip) return toast("수집 PC 로 쓸 허용 IP 를 고르세요.", true);
     await run(sb.from("overlap_collectors").insert({ ip, priority: Math.max(1, +$("#ovcPri").value || 1), memo: $("#ovcMemo").value.trim() }), "수집 PC 를 추가했습니다.");

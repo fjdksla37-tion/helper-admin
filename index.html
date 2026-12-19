@@ -71,6 +71,17 @@
   .switch input:checked + span { background: var(--primary); }
   .switch input:checked + span::before { transform: translateX(16px); }
   /* 사용자 열(왼쪽)과 프로그램 이름 줄(위)은 고정, 나머지만 스크롤 */
+  .navGroup { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; background: #FAFBFC; }
+  .navGroup .gh { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+  .navGroup .gh input { flex: 1 1 auto; font-weight: 600; }
+  .navItem { display: flex; gap: 6px; align-items: center; padding: 4px 6px; border-radius: 6px; background: #fff; border: 1px solid var(--border); margin: 4px 0 0 0; }
+  .navItem .nm { flex: 1 1 auto; } .navItem select { flex: 0 0 150px; }
+  .navItem button, .navGroup .gh button { padding: 1px 8px; min-height: 0; font-size: 12px; }
+  .navItem { padding: 2px 6px; margin-top: 3px; font-size: 13px; }
+  .navItem select { padding: 1px 4px; height: 26px; font-size: 12px; flex-basis: 130px; }
+  .navGroup .gh input { padding: 4px 8px; }
+  #navEd { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 10px; align-items: start; }
+  #navEd .navGroup { margin-bottom: 0; }
   .matrix { overflow: auto; max-height: calc(100vh - 230px); border: 1px solid var(--border); border-radius: 8px; }
   .matrix table { border-collapse: separate; border-spacing: 0; }
   .matrix thead th { position: sticky; top: 0; background: #F8FAFC; z-index: 2; box-shadow: inset 0 -1px 0 var(--border); }
@@ -213,6 +224,19 @@
         <p class="desc">프로그램 이름 아래 스위치를 켜면 그 프로그램은 <b>체크한 사람만</b> 쓸 수 있습니다. 꺼 두면 허용 목록의 모든 사람이 씁니다.<br>
           권한이 없는 프로그램은 Helper 메뉴와 홈 화면에서 보이지 않습니다. 바꾼 내용은 각 PC 에서 다음 확인 때(08 · 11 · 14 · 17시 · 자정) 반영됩니다.</p>
         <div class="matrix"><table id="matrix"></table></div>
+      </div>
+      <div class="card">
+        <h2>헬퍼 왼쪽 메뉴 배치</h2>
+        <p class="desc">헬퍼 왼쪽 메뉴의 <b>구분(제목)</b>과 <b>프로그램 순서</b>를 정합니다. 구분 이름을 바꾸거나 새 구분을 만들고, 프로그램을 ↑↓ 로 옮기거나 다른 구분으로 옮길 수 있습니다.
+          홈 화면 바로가기와 위 '프로그램별 허용' 표의 순서도 같이 바뀝니다. 각 PC 는 다음 확인 때(08 · 11 · 14 · 17시 · 자정) 또는 헬퍼를 다시 켤 때 반영됩니다.
+          (메뉴에는 그 PC 에 허용된 프로그램만 보이고, 프로그램이 없는 구분은 숨겨집니다.)</p>
+        <div class="row-form" style="margin-bottom:10px">
+          <button id="navAddGroup" style="flex:0 0 auto">+ 구분 추가</button>
+          <button id="navReset" style="flex:0 0 auto">기본 배치로</button>
+          <span style="flex:1 1 auto"></span>
+          <button class="primary" id="navSave" style="flex:0 0 auto">저장</button>
+        </div>
+        <div id="navEd"></div>
       </div>
     </div>
 
@@ -564,8 +588,85 @@
     $("#expDate").value = exp.slice(0, 10); $("#expTime").value = (exp.slice(11, 19) || "23:59:59");
     $("#graceDays").value = conf.offline_grace_days ?? "0";
     renderUsers(); renderMatrix(); renderLog(lg);
+    navInit(conf.nav_layout || "");
     loadPcErrors();                                       // 오류 알림 개수를 [PC 백업] 탭에 표시
   }
+
+  // ── 헬퍼 왼쪽 메뉴 배치 (access_config.nav_layout) ──
+  // 헬퍼 기본 배치 (helper_core/registry.py GROUPS 와 같게)
+  const NAV_DEFAULT = [
+    { title: "입찰 · 공고", keys: ["bid", "company_g2b", "bid_r1", "company_db"] },
+    { title: "별도 실행", keys: ["assoc", "cems", "pq", "ganji", "overlap", "perf", "pdf_extract", "print_order", "printer_mon"] },
+    { title: "경력증명서 관리", keys: ["cert_pdf"] },
+    { title: "PQ관련 기준", keys: ["eval_criteria", "overlap_view"] },
+  ];
+  const NAV_NOT_MENU = new Set(["overlap_edit"]);          // 메뉴가 아닌 권한 (업무중복도 자료 삭제)
+  let navLayout = [];
+  function navInit(raw) {
+    let lay = null;
+    try { lay = raw ? JSON.parse(raw) : null; } catch (e) { lay = null; }
+    if (!Array.isArray(lay) || !lay.length) lay = NAV_DEFAULT;
+    navLayout = lay.map(g => ({ title: String(g.title || ""), keys: (g.keys || []).filter(k => typeof k === "string") }));
+    const placed = new Set(navLayout.flatMap(g => g.keys));
+    for (const g of NAV_DEFAULT) for (const k of g.keys) if (!placed.has(k)) {          // 빠진 프로그램은 기본 구분으로
+      let t = navLayout.find(x => x.title === g.title); if (!t) navLayout.push(t = { title: g.title, keys: [] });
+      t.keys.push(k); placed.add(k);
+    }
+    for (const p of programs) if (!placed.has(p.key) && !NAV_NOT_MENU.has(p.key)) {   // 새 프로그램 (헬퍼 기본에 없는 것)
+      let t = navLayout.find(x => x.title === "기타"); if (!t) navLayout.push(t = { title: "기타", keys: [] });
+      t.keys.push(p.key); placed.add(p.key);
+    }
+    renderNav();
+  }
+  function renderNav() {
+    const nameOf = k => (programs.find(p => p.key === k) || {}).name || k;
+    const note = k => k === "overlap" ? ' <span class="muted">(수집 PC 에만 보임)</span>' : "";
+    $("#navEd").innerHTML = navLayout.map((g, gi) => `
+      <div class="navGroup" data-g="${gi}">
+        <div class="gh"><input type="text" class="navTitle" value="${esc(g.title)}" placeholder="구분 이름">
+          <button class="navGUp" title="구분을 위로" ${gi ? "" : "disabled"}>↑</button>
+          <button class="navGDown" title="구분을 아래로" ${gi < navLayout.length - 1 ? "" : "disabled"}>↓</button>
+          <button class="danger navGDel" title="${g.keys.length ? "프로그램을 다른 구분으로 옮긴 뒤 지울 수 있습니다" : "구분 삭제"}" ${g.keys.length ? "disabled" : ""}>삭제</button></div>
+        ${g.keys.map((k, ki) => `
+          <div class="navItem" data-k="${ki}"><span class="nm">${esc(nameOf(k))}${note(k)}</span>
+            <button class="navUp" ${ki ? "" : "disabled"}>↑</button><button class="navDown" ${ki < g.keys.length - 1 ? "" : "disabled"}>↓</button>
+            <select class="navMove">${navLayout.map((x, xi) => `<option value="${xi}"${xi === gi ? " selected" : ""}>${xi === gi ? "구분 이동…" : "→ " + esc(x.title || "(이름 없음)")}</option>`).join("")}</select></div>`).join("")
+          || '<div class="muted" style="padding:4px 2px">비어 있음 (헬퍼에는 안 보임)</div>'}
+      </div>`).join("");
+    const box = $("#navEd");
+    box.querySelectorAll(".navGroup").forEach(el => {
+      const gi = +el.dataset.g, g = navLayout[gi];
+      el.querySelector(".navTitle").oninput = e => { g.title = e.target.value; };
+      el.querySelector(".navTitle").onchange = renderNav;
+      el.querySelector(".navGUp").onclick = () => { [navLayout[gi - 1], navLayout[gi]] = [navLayout[gi], navLayout[gi - 1]]; renderNav(); };
+      el.querySelector(".navGDown").onclick = () => { [navLayout[gi + 1], navLayout[gi]] = [navLayout[gi], navLayout[gi + 1]]; renderNav(); };
+      el.querySelector(".navGDel").onclick = () => { navLayout.splice(gi, 1); renderNav(); };
+      el.querySelectorAll(".navItem").forEach(it => {
+        const ki = +it.dataset.k;
+        it.querySelector(".navUp").onclick = () => { [g.keys[ki - 1], g.keys[ki]] = [g.keys[ki], g.keys[ki - 1]]; renderNav(); };
+        it.querySelector(".navDown").onclick = () => { [g.keys[ki + 1], g.keys[ki]] = [g.keys[ki], g.keys[ki + 1]]; renderNav(); };
+        it.querySelector(".navMove").onchange = e => {
+          const to = +e.target.value; if (to === gi) return;
+          navLayout[to].keys.push(g.keys.splice(ki, 1)[0]); renderNav();
+        };
+      });
+    });
+  }
+  $("#navAddGroup").onclick = () => { navLayout.push({ title: "새 구분", keys: [] }); renderNav(); };
+  $("#navReset").onclick = () => { if (confirm("헬퍼 기본 배치로 되돌릴까요? (저장을 눌러야 적용)")) navInit(""); };
+  $("#navSave").onclick = async () => {
+    const lay = navLayout.map(g => ({ title: (g.title || "").trim(), keys: g.keys })).filter(g => g.keys.length);
+    if (lay.some(g => !g.title)) return toast("이름이 빈 구분이 있습니다.", true);
+    if (new Set(lay.map(g => g.title)).size !== lay.length) return toast("같은 이름의 구분이 두 개 있습니다.", true);
+    await run(sb.from("access_config").upsert({ key: "nav_layout", value: JSON.stringify(lay), updated_at: new Date().toISOString() }));
+    // 프로그램 목록 순서(프로그램별 허용 표 · 헬퍼 권한 순서)도 같은 순서로
+    const order = lay.flatMap(g => g.keys);
+    let n = order.length;
+    const rows = programs.map(p => ({ key: p.key, name: p.name,
+      sort_order: order.includes(p.key) ? order.indexOf(p.key) + 1 : (++n) }));
+    await run(sb.from("programs").upsert(rows, { onConflict: "key" }), "왼쪽 메뉴 배치를 저장했습니다. 각 PC 는 다음 확인 때 반영됩니다.");
+    await loadAll();
+  };
 
   // 허용 목록
   function renderUsers() {

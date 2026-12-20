@@ -1773,7 +1773,7 @@
     const n = ((p.overlap_records || [])[0] || {}).count || 0;
     const st = p.parse_status || "";
     if (st === "ok") return `<span class="pill on">${n}줄</span>`;
-    const lab = { "": "정리 전", scan: "스캔 PDF", none: "표 없음", no_file: "받기 실패", no_att: "첨부 없음", no_url: "주소 없음", error: "오류" }[st] || st;
+    const lab = { "": "정리 전", scan: "스캔 PDF", none: "표 없음", no_file: "받기 실패", no_att: "첨부 없음", no_url: "주소 없음", error: "오류", skip: "건너뜀" }[st] || st;
     return `<span class="pill off">${lab}</span>`;
   }
   // 검색 주소: 붙여 넣은 주소의 검색어(중복/중첩, UTF-8 · EUC-KR)를 {kw} 로

@@ -464,9 +464,9 @@
         <table><thead><tr><th style="width:60px">사용</th><th style="width:130px">IP</th><th style="width:120px">사용자</th><th>메모</th><th style="width:70px"></th></tr></thead>
           <tbody id="ovcRows"></tbody></table>
         <div class="row-form" style="margin:14px 0 4px;align-items:center">
-          <button class="primary ovNowBtn" data-kind="all" id="ovNow" style="flex:0 0 auto" title="게시판 검색 → 자료 정리">지금 수집</button>
-          <button class="ovNowBtn" data-kind="search" style="flex:0 0 auto" title="게시판에서 새 글만 모음 (첨부는 받지 않음)">검색만</button>
-          <button class="ovNowBtn" data-kind="organize" style="flex:0 0 auto" title="모은 글의 첨부를 받아 정리만 (게시판 검색 없음)">정리만</button>
+          <button class="primary ovNowBtn" data-kind="all" id="ovNow" style="flex:0 0 auto" title="게시판 검색 · 첨부 받기 → 자료 정리">지금 수집</button>
+          <button class="ovNowBtn" data-kind="search" style="flex:0 0 auto" title="게시판에서 새 글을 찾아 첨부를 증빙 폴더에 받아 둠 (읽기는 안 함)">검색만</button>
+          <button class="ovNowBtn" data-kind="organize" style="flex:0 0 auto" title="받아 둔 첨부를 읽어 자료로 (브라우저 · 인터넷 안 씀, 빠름)">정리만</button>
           <button id="ovNowCancel" class="danger hidden" style="flex:0 0 auto">요청 취소</button>
           <span id="ovNowState" class="muted" style="flex:1 1 auto"></span>
         </div>
@@ -1808,7 +1808,7 @@
     const n = ((p.overlap_records || [])[0] || {}).count || 0;
     const st = p.parse_status || "";
     if (st === "ok") return `<span class="pill on">${n}줄</span>`;
-    const lab = { "": "정리 전", scan: "스캔 PDF", none: "표 없음", no_file: "받기 실패", no_att: "첨부 없음", no_url: "주소 없음", error: "오류", skip: "건너뜀" }[st] || st;
+    const lab = { "": "정리 전", scan: "스캔 PDF", none: "표 없음", no_file: "받기 실패", no_att: "첨부 없음", no_url: "주소 없음", error: "오류", skip: "건너뜀", downloaded: "받음 (정리 전)" }[st] || st;
     return `<span class="pill off">${lab}</span>`;
   }
   // 검색 주소: 붙여 넣은 주소의 검색어(중복/중첩, UTF-8 · EUC-KR)를 {kw} 로
@@ -1883,9 +1883,9 @@
     try { await navigator.clipboard.writeText(t); toast("경로를 복사했습니다. 수집 PC 탐색기 주소창에 붙여 넣으세요."); }
     catch (e) { prompt("아래 경로를 복사하세요 (Ctrl+C)", t); }
   };
-  const OV_KIND = { all: ["지금 수집", "감시 게시판을 모두 검색한 뒤 새 글과 덜 된 글의 첨부를 정리합니다."],
-                    search: ["검색만", "감시 게시판에서 새 글만 모읍니다 (첨부는 받지 않음 · 나중에 [정리만])."],
-                    organize: ["정리만", "게시판 검색 없이, 모아 둔 글 중 정리가 안 된 글의 첨부를 받아 정리합니다."] };
+  const OV_KIND = { all: ["지금 수집", "게시판 검색 · 첨부 받기를 한 뒤 받은 파일을 읽어 자료로 정리합니다."],
+                    search: ["검색만", "감시 게시판에서 새 글을 찾고, 새 글과 아직 못 받은 글의 첨부를 증빙 폴더에 받아 둡니다 (읽기는 [정리만])."],
+                    organize: ["정리만", "증빙 폴더에 받아 둔 첨부를 읽어 자료로 정리합니다 (게시판 · 인터넷 안 씀, 빠름)."] };
   document.querySelectorAll(".ovNowBtn").forEach(b => b.onclick = async () => {
     const k = b.dataset.kind, [name, what] = OV_KIND[k];
     if (!ov.cols.some(c => c.active)) return toast("먼저 수집 PC 를 추가하세요.", true);

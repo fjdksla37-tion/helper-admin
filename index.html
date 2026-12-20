@@ -452,17 +452,16 @@
       </div>
       <div class="card">
         <h2>수집 PC <span class="count" id="ovcCount"></span></h2>
-        <p class="desc">업무중복도 수집기를 돌릴 PC 입니다 (허용 IP 중에서 고름). 헬퍼가 켜져 있으면 <b>1순위는 매일 03시, 2순위는 04시, 3순위는 05시…</b>부터 자동으로 수집합니다.
-          앞 순위 PC 가 그날 수집을 끝냈으면 뒤 순위는 쉬고, 앞 PC 가 꺼져 있거나 20분 넘게 멈추면 다음 순위가 이어받습니다.
-          <b>[지금 수집]</b>을 누르면 수집 PC 가 3분 안에 시작합니다 (1순위가 꺼져 있으면 5분 뒤 2순위).
-          '프로그램별 허용'에서 <b>업무중복도 수집기</b>도 이 PC 에 허용해 주세요.</p>
+        <p class="desc">업무중복도 수집기를 돌릴 PC 입니다 (허용 IP 중에서 고름). 여기서 지정만 하면 됩니다.
+          PC 를 켜고 헬퍼가 실행되면 <b>그날 수집이 아직 없을 때 자동으로 수집</b>합니다 (시각 상관없음 · 새벽에 켜 둘 필요 없음 · 화면에 뜨지 않고 뒤에서 진행).
+          여러 대면 먼저 켜진 PC 가 맡고, 진행 중인 PC 가 꺼지거나 20분 넘게 멈추면 다른 PC 가 이어받습니다.
+          <b>[지금 수집]</b>을 누르면 켜져 있는 수집 PC 가 3분 안에 시작합니다.</p>
         <div class="row-form" style="margin-bottom:10px">
           <select id="ovcIp" style="flex:1 1 260px"></select>
-          <input type="number" id="ovcPri" min="1" max="20" value="1" style="flex:0 0 90px" title="순위">
-          <input type="text" id="ovcMemo" placeholder="메모 (예: 24시간 켜 둔 PC)">
+          <input type="text" id="ovcMemo" placeholder="메모 (예: 팀장님 PC)">
           <button class="primary" id="ovcAdd">추가</button>
         </div>
-        <table><thead><tr><th style="width:60px">사용</th><th style="width:70px">순위</th><th style="width:130px">IP</th><th style="width:120px">사용자</th><th>메모</th><th style="width:70px"></th></tr></thead>
+        <table><thead><tr><th style="width:60px">사용</th><th style="width:130px">IP</th><th style="width:120px">사용자</th><th>메모</th><th style="width:70px"></th></tr></thead>
           <tbody id="ovcRows"></tbody></table>
         <div class="row-form" style="margin:14px 0 4px;align-items:center">
           <button class="primary" id="ovNow" style="flex:0 0 auto">지금 수집</button>
@@ -1680,25 +1679,18 @@
     const have = new Set(ov.cols.map(c => c.ip));
     $("#ovcIp").innerHTML = `<option value="">— 허용 IP 에서 고르기 —</option>` + users.filter(u => u.active && !have.has(u.ip))
       .map(u => `<option value="${esc(u.ip)}">${esc(u.user_name)} · ${esc(u.ip)}</option>`).join("");
-    $("#ovcPri").value = ov.cols.length ? Math.max(...ov.cols.map(c => c.priority)) + 1 : 1;
     $("#ovcCount").textContent = `${ov.cols.filter(c => c.active).length}대 사용`;
     $("#ovcRows").innerHTML = ov.cols.map(c => `<tr data-ip="${esc(c.ip)}">
         <td><label class="switch"><input type="checkbox" class="ovcOn"${c.active ? " checked" : ""}><span></span></label></td>
-        <td><input type="number" class="ovcPri" min="1" max="20" value="${c.priority}" style="width:56px"></td>
         <td>${esc(c.ip)}</td><td>${esc(userOf(c.ip)) || '<span class="muted">허용 IP 아님</span>'}</td>
-        <td class="muted">${esc(c.memo)}<br>${c.active ? `매일 ${String(Math.min(23, 2 + Math.max(1, c.priority))).padStart(2, "0")}:00 부터` : ""}</td>
+        <td class="muted">${esc(c.memo)}</td>
         <td><button class="danger ovcDel" style="white-space:nowrap">삭제</button></td></tr>`).join("")
-      || `<tr><td colspan="6" class="muted">수집 PC 가 없습니다. 위에서 추가하세요.</td></tr>`;
+      || `<tr><td colspan="5" class="muted">수집 PC 가 없습니다. 위에서 추가하세요.</td></tr>`;
     $("#ovcRows").querySelectorAll("tr[data-ip]").forEach(tr => {
       const ip = tr.dataset.ip, c = ov.cols.find(x => x.ip === ip);
       tr.querySelector(".ovcOn").onchange = async (e) => {
         await run(sb.from("overlap_collectors").update({ active: e.target.checked }).eq("ip", ip), e.target.checked ? "사용합니다." : "쉬게 했습니다.");
         c.active = e.target.checked; renderOverlap();
-      };
-      tr.querySelector(".ovcPri").onchange = async (e) => {
-        const v = Math.max(1, Math.min(20, +e.target.value || 1));
-        await run(sb.from("overlap_collectors").update({ priority: v }).eq("ip", ip), `순위를 ${v}(으)로 바꿨습니다.`);
-        c.priority = v; ov.cols.sort((a, b) => a.priority - b.priority); renderOverlap();
       };
       tr.querySelector(".ovcDel").onclick = async () => {
         if (!confirm(`수집 PC ${ip} 를 목록에서 뺄까요?`)) return;
@@ -1861,7 +1853,7 @@
   };
   $("#ovcAdd").onclick = async () => {
     const ip = $("#ovcIp").value; if (!ip) return toast("수집 PC 로 쓸 허용 IP 를 고르세요.", true);
-    await run(sb.from("overlap_collectors").insert({ ip, priority: Math.max(1, +$("#ovcPri").value || 1), memo: $("#ovcMemo").value.trim() }), "수집 PC 를 추가했습니다.");
+    await run(sb.from("overlap_collectors").insert({ ip, priority: 1, memo: $("#ovcMemo").value.trim() }), "수집 PC 를 추가했습니다.");
     $("#ovcMemo").value = ""; await loadOverlap();
   };
   $("#ovbAdd").onclick = async () => {

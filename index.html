@@ -431,7 +431,7 @@
       <div class="card">
         <h2>공개 게시물 <span class="count" id="ovCount"></span></h2>
         <p class="desc">수집 PC(헬퍼 · 업무중복도 수집기)가 매일 새벽 전국 고시공고 게시판에서 '중복'·'중첩'을 검색해 찾은 <b>업무중복도·업무중첩도 공개</b> 글입니다.
-          의견제출 기간이 짧으니 <b>마감일</b>을 먼저 보세요. 첨부는 수집 PC 가 받아 기술인·업체·수행 중 용역으로 정리하고, 헬퍼 '업무중복도'에서 찾아 봅니다.
+          첨부는 수집 PC 가 받아 기술인·업체·수행 중 용역으로 정리하고, 헬퍼 '업무중복도'에서 찾아 봅니다.
           기술인 · 업체별 정리 자료 중 필요 없는 줄은 헬퍼 '업무중복도'의 기술인 · 업체 화면에서 지웁니다
           ('프로그램별 허용'에서 <b>업무중복도 자료 삭제</b>를 받은 PC 만). 아래 '한꺼번에 지우기'는 오래된 글을 통째로 지울 때 씁니다.</p>
         <div class="row-form" style="margin-bottom:10px">
@@ -448,7 +448,7 @@
           <button class="danger" id="ovDelIgn" style="flex:0 0 auto">'무시' 글 모두 삭제</button>
         </div>
         <div style="max-height:560px;overflow:auto"><table><thead><tr><th style="width:96px">등록일</th><th style="width:150px">발주처 · 게시판</th><th>제목 (누르면 원문)</th>
-          <th style="width:110px">의견 마감</th><th style="width:60px">첨부</th><th style="width:96px">첨부 정리</th><th style="width:150px">상태</th></tr></thead><tbody id="ovRows"></tbody></table></div>
+          <th style="width:60px">첨부</th><th style="width:96px">첨부 정리</th><th style="width:150px">상태</th></tr></thead><tbody id="ovRows"></tbody></table></div>
       </div>
       <div class="card">
         <h2>수집 PC <span class="count" id="ovcCount"></span></h2>
@@ -1693,17 +1693,16 @@
     $("#ovCount").textContent = `${rows.length}건 표시 · 전체 ${ov.posts.length}건 · 새 글 ${nNew}건`;
     $("#ovRows").innerHTML = rows.map(p => {
       const link = p.url || p.list_url;
-      const due = p.opinion_to ? (p.opinion_to < today ? `<span class="muted">${esc(p.opinion_to)} 지남</span>` : `<b style="color:var(--danger)">${esc(p.opinion_to)}</b>`) : `<span class="muted">-</span>`;
       const atts = (p.attachments || []).map(a => a.name).filter(Boolean);
       return `<tr data-id="${p.id}"><td style="white-space:nowrap">${esc(p.posted_on || "-")}</td>
         <td>${esc(p.agency)}<br><span class="muted">${esc(p.board_name)}${p.post_no ? " · " + esc(p.post_no) : ""}</span></td>
         <td>${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">${esc(p.title)}</a>` : esc(p.title)}
           ${p.project_name ? `<br><span class="muted">용역: ${esc(p.project_name)}</span>` : ""}
           ${p.url ? "" : `<br><span class="muted">게시물 주소 없음 → 게시판 목록에서 번호·제목으로 찾기</span>`}</td>
-        <td>${due}</td><td title="${esc(atts.join("\n"))}">${atts.length ? atts.length + "개" : "-"}</td>
+        <td title="${esc(atts.join("\n"))}">${atts.length ? atts.length + "개" : "-"}</td>
         <td title="${esc((p.parse_files || []).map(f => (f.status || "") + " · " + (f.name || "") + (f.why ? " · " + f.why : "") + (f.heads ? "\n    " + f.heads.join("\n    ") : "")).join("\n"))}">${ovParse(p)}</td>
         <td style="white-space:nowrap"><select class="ovSt" style="width:86px">${Object.entries(OV_ST).map(([k, v]) => `<option value="${k}"${k === p.status ? " selected" : ""}>${v}</option>`).join("")}</select></td></tr>`;
-    }).join("") || `<tr><td colspan="7" class="muted">해당하는 게시물이 없습니다.</td></tr>`;
+    }).join("") || `<tr><td colspan="6" class="muted">해당하는 게시물이 없습니다.</td></tr>`;
     $("#ovRows").querySelectorAll(".ovSt").forEach(sel => sel.onchange = async () => {
       const id = +sel.closest("tr").dataset.id;
       await run(sb.from("overlap_posts").update({ status: sel.value, updated_at: new Date().toISOString() }).eq("id", id), "상태를 바꿨습니다.");

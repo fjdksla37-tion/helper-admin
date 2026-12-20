@@ -480,6 +480,19 @@
           <tbody id="ovrRows"></tbody></table>
       </div>
       <div class="card">
+        <h2>업체 줄임말 <span class="count" id="ovaCount"></span></h2>
+        <p class="desc">자료에 업체가 줄임말로 나오면('한종') 정식 이름('㈜한국종합기술')으로 바꿔 묶습니다. 영문 · 한글 읽기(KG = 케이지),
+          ㈜ · 띄어쓰기 · 기호 차이, '건일' → '건일이엔지'처럼 앞글자가 같은 것은 자동으로 묶이므로, 글자가 다른 줄임말만 넣으면 됩니다.
+          넣거나 지우면 지금 자료에 바로 적용합니다.</p>
+        <div class="row-form" style="margin-bottom:8px">
+          <input type="text" id="ovaAlias" placeholder="줄임말 (예: 한종)" style="flex:0 0 180px">
+          <input type="text" id="ovaFull" placeholder="정식 이름 (예: ㈜한국종합기술)">
+          <button id="ovaAdd" class="primary" style="flex:0 0 auto">추가</button>
+        </div>
+        <table><thead><tr><th style="width:180px">줄임말</th><th>정식 이름</th><th style="width:70px"></th></tr></thead>
+          <tbody id="ovaRows"></tbody></table>
+      </div>
+      <div class="card">
         <h2>감시 게시판 <span class="count" id="ovbCount"></span></h2>
         <p class="desc">수집 PC 가 매일 읽는 게시판입니다 (처음엔 최근 6개월치, 다음부터는 마지막 정상 확인일 2주 전까지 다시 훑어 아직 안 모은 글을 모두 모음). 게시판 검색창을 못 찾은 곳은 <b>[주소]</b>에서
           검색 주소를 넣어 주세요: 게시판에서 직접 '중복'을 검색한 뒤 주소창 주소를 붙여 넣으면 됩니다 (검색어 부분은 자동으로 바뀜). 끄면 그 게시판은 읽지 않습니다.</p>
@@ -1630,7 +1643,26 @@
   }
 
   // ── 업무중복도 공개 게시물 ──
-  const ov = { posts: [], boards: [], cols: [], runs: [], reqs: [] };
+  const ov = { posts: [], boards: [], cols: [], runs: [], reqs: [], alias: [] };
+  // 업체 비교 열쇠 (DB _overlap_ckey 와 같게): ㈜ · 기호 빼고, 영문은 한글 읽기
+  const ABC = ["에이","비","씨","디","이","에프","지","에이치","아이","제이","케이","엘","엠","엔","오","피","큐","알","에스","티","유","브이","더블유","엑스","와이","지"];
+  const ckey = t => String(t || "").replace(/㈜|\(주\)|（주）|주식회사/g, "").replace(/[^가-힣A-Za-z0-9]/g, "").toUpperCase()
+    .replace(/[A-Z]/g, ch => ABC[ch.charCodeAt(0) - 65]);
+  function renderAlias() {
+    $("#ovaCount").textContent = `${ov.alias.length}개`;
+    $("#ovaRows").innerHTML = ov.alias.map(a => `<tr><td>${esc(a.alias)}</td><td>${esc(a.full_name)}</td>
+      <td><button class="danger ovaDel" data-a="${esc(a.alias)}" style="padding:3px 8px">삭제</button></td></tr>`).join("")
+      || `<tr><td colspan="3" class="muted">아직 없습니다.</td></tr>`;
+    document.querySelectorAll("#ovaRows .ovaDel").forEach(b => b.onclick = async () => {
+      await run(sb.from("overlap_company_alias").delete().eq("alias", b.dataset.a), "삭제했습니다.");
+      ov.alias = ov.alias.filter(x => x.alias !== b.dataset.a); renderAlias();
+    });
+  }
+  async function loadAlias() {
+    const { data, error } = await sb.from("overlap_company_alias").select("*").order("alias");
+    ov.alias = error ? [] : (data || []);
+    renderAlias();
+  }
   let ovTimer = null, adminEmail = "";
   const OV_ST = { new: "새 글", checked: "확인", extracted: "추출 완료", ignored: "무시" };
   const OVB_ST = { unchecked: ["아직 안 봄", "off"], ok: ["정상", "on"], no_search: ["검색창 못 찾음", "bad"], error: ["오류", "bad"] };
@@ -1646,6 +1678,7 @@
     if (c.error) toast("수집 PC 표가 없습니다: build/supabase_4_업무중복도.sql 을 먼저 실행하세요.", true);
     if (!users.length) { try { users = await run(sb.from("access_users").select("*").order("user_name")) || []; } catch (e) {} }
     renderOverlap();
+    loadAlias();
   }
   const userOf = ip => (users.find(u => u.ip === ip) || {}).user_name || "";
   const shortT = t => t ? new Date(t).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false }) : "";
@@ -1835,6 +1868,14 @@
       a.download = `업무중복도_수집기록_${r.run_date || id}.txt`; a.click();
     };
   }
+  $("#ovaAdd").onclick = async () => {
+    const a = $("#ovaAlias").value.trim(), f = $("#ovaFull").value.trim().replace(/\(주\)|주식회사/g, "㈜");
+    if (!ckey(a) || !f) return toast("줄임말과 정식 이름을 넣으세요.", true);
+    await run(sb.from("overlap_company_alias").upsert({ alias: ckey(a), full_name: f, memo: a }));
+    const n = await run(sb.rpc("admin_overlap_fix_companies"));
+    toast(`넣었습니다. 지금 자료에 적용했습니다.`);
+    $("#ovaAlias").value = ""; $("#ovaFull").value = ""; loadAlias();
+  };
   $("#ovEvCopy").onclick = async () => {
     const t = $("#ovEvPath").textContent;
     try { await navigator.clipboard.writeText(t); toast("경로를 복사했습니다. 수집 PC 탐색기 주소창에 붙여 넣으세요."); }

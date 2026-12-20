@@ -477,7 +477,7 @@
         <p class="desc" style="margin-top:0">웹페이지는 보안상 PC 폴더를 직접 열 수 없습니다. 수집 PC 에서 [경로 복사] → 탐색기(Win+E) 주소창에 붙여 넣기(Ctrl+V) → Enter 하면 열립니다.
           헬퍼 '업무중복도' 화면의 <b>[증빙 폴더 열기]</b> 버튼으로도 열 수 있습니다.</p>
         <h3 style="margin:12px 0 6px;font-size:14px">최근 수집</h3>
-        <table><thead><tr><th style="width:96px">날짜</th><th style="width:130px">수집 PC</th><th style="width:150px">시작 → 끝</th><th style="width:80px">결과</th><th>요약</th></tr></thead>
+        <table><thead><tr><th style="width:96px">날짜</th><th style="width:130px">수집 PC</th><th style="width:150px">시작 → 끝</th><th style="width:80px">결과</th><th>요약</th><th style="width:70px">기록</th></tr></thead>
           <tbody id="ovrRows"></tbody></table>
       </div>
       <div class="card">
@@ -1640,7 +1640,7 @@
       run(sb.from("overlap_posts").select("*, overlap_records(count)").order("posted_on", { ascending: false, nullsFirst: false }).limit(2000)),
       run(sb.from("overlap_boards").select("*").order("sido").order("agency")),
       sb.from("overlap_collectors").select("*").order("priority"),
-      sb.from("overlap_runs").select("*").order("started_at", { ascending: false }).limit(14),
+      sb.from("overlap_runs").select("id,ip,run_date,started_at,heartbeat_at,finished_at,ok,summary,manual,request_id,log_size").order("started_at", { ascending: false }).limit(14),
       sb.from("overlap_requests").select("*").order("requested_at", { ascending: false }).limit(5),
     ]);
     ov.posts = p || []; ov.boards = b || []; ov.cols = c.data || []; ov.runs = r.data || []; ov.reqs = rq.data || [];
@@ -1710,8 +1710,10 @@
         : (Date.now() - new Date(r.heartbeat_at) < 20 * 60 * 1000 ? '<span class="pill" style="background:#EFF6FF;color:#1D4ED8">진행 중</span>' : '<span class="pill off">멈춤</span>');
       const kind = r.request_id ? "관리자 요청" : r.manual ? "직접 실행" : "매일";
       return `<tr><td>${esc(r.run_date)}<br><span class="muted">${kind}</span></td><td>${esc(userOf(r.ip) || r.ip)}</td><td class="muted">${shortT(r.started_at)} → ${r.finished_at ? shortT(r.finished_at) : shortT(r.heartbeat_at) + "…"}</td>
-        <td>${res}</td><td class="muted">${esc(r.summary)}</td></tr>`;
-    }).join("") || `<tr><td colspan="5" class="muted">아직 수집 기록이 없습니다.</td></tr>`;
+        <td>${res}</td><td class="muted">${esc(r.summary)}</td>
+        <td>${r.log_size ? `<button class="ovLog" data-id="${r.id}" style="padding:3px 8px">보기</button>` : '<span class="muted">-</span>'}</td></tr>`;
+    }).join("") || `<tr><td colspan="6" class="muted">아직 수집 기록이 없습니다.</td></tr>`;
+    document.querySelectorAll("#ovrRows .ovLog").forEach(b => b.onclick = () => ovShowLog(+b.dataset.id));
 
     // 지금 수집 상태
     const live = ov.runs.find(r => !r.finished_at && Date.now() - new Date(r.heartbeat_at) < 20 * 60 * 1000);
@@ -1811,6 +1813,36 @@
     await run(sb.from("overlap_posts").delete().eq("status", "ignored"), `${n}건을 삭제했습니다.`);
     await loadOverlap();
   };
+  async function ovShowLog(id) {
+    const r = ov.runs.find(x => x.id === id) || {};
+    const d = await run(sb.from("overlap_runs").select("log").eq("id", id).single());
+    const text = (d && d.log) || "(기록 없음)";
+    const box = document.createElement("div");
+    box.style.cssText = "position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:9999;display:flex;align-items:center;justify-content:center";
+    box.innerHTML = `<div style="background:#fff;border-radius:10px;width:min(1100px,94vw);height:86vh;display:flex;flex-direction:column;padding:14px 16px;box-shadow:0 10px 40px rgba(0,0,0,.25)">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+        <b style="font-size:15px">수집 기록 · ${esc(r.run_date || "")} · ${esc(userOf(r.ip) || r.ip || "")}</b>
+        <input id="ovLogQ" placeholder="찾기 (예: 실패, 오류, 첨부)" style="margin-left:auto;width:220px">
+        <label style="display:flex;align-items:center;gap:4px;font-size:13px"><input type="checkbox" id="ovLogBad"> 문제만</label>
+        <button id="ovLogSave">파일로 저장</button><button id="ovLogClose">닫기</button></div>
+      <pre id="ovLogTxt" style="flex:1;overflow:auto;margin:0;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:6px;padding:10px;font-size:12px;line-height:1.5;white-space:pre"></pre>
+      <div class="muted" style="font-size:12px;margin-top:6px">수집 기록은 5일 지나면 자동으로 지워집니다 (수집 PC 의 수집기록 폴더에도 날짜별로 5일 보관).</div></div>`;
+    document.body.appendChild(box);
+    const lines = text.split("\n"), BAD = /실패|오류|못 찾|못 받|❌|⚠|표 없음|멈춤|건너뜀/;
+    const draw = () => {
+      const q = $("#ovLogQ").value.trim(), bad = $("#ovLogBad").checked;
+      $("#ovLogTxt").textContent = lines.filter(l => (!q || l.includes(q)) && (!bad || BAD.test(l))).join("\n");
+    };
+    draw();
+    $("#ovLogQ").oninput = draw; $("#ovLogBad").onchange = draw;
+    const close = () => box.remove();
+    $("#ovLogClose").onclick = close; box.onclick = e => { if (e.target === box) close(); };
+    $("#ovLogSave").onclick = () => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+      a.download = `업무중복도_수집기록_${r.run_date || id}.txt`; a.click();
+    };
+  }
   $("#ovEvCopy").onclick = async () => {
     const t = $("#ovEvPath").textContent;
     try { await navigator.clipboard.writeText(t); toast("경로를 복사했습니다. 수집 PC 탐색기 주소창에 붙여 넣으세요."); }

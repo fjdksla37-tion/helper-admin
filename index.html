@@ -876,7 +876,8 @@
       $("#pinNow").textContent += `  ⚠ ${PIN_MIN} 보다 낮은 버전은 롤백 기능이 없어 업데이트가 반복됩니다. [고정 해제] 하세요.`;
     pinCur = cur; renderPinUsers();
     try {
-      const r = await fetch(`https://api.github.com/repos/${APP_REPO}/releases?per_page=30`);
+      // 브라우저가 예전 목록을 기억해 두지 않게 (GitHub 에서 지운 릴리즈가 계속 보이던 것)
+      const r = await fetch(`https://api.github.com/repos/${APP_REPO}/releases?per_page=30&t=${Date.now()}`, { cache: "no-store" });
       const rel = await r.json();
       $("#pinSel").innerHTML = rel.filter(x => !x.draft).map((x, i) => {
         const has = (x.assets || []).some(a => /helpersetup\.exe$/i.test(a.name));
